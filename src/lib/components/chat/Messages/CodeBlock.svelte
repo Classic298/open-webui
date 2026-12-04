@@ -67,6 +67,14 @@
 	$: placeholderLines = showEditor ? [] : _code.split(/\r\n?|\n/);
 	$: placeholderLineNumberWidth = String(10 ** String(placeholderLines.length).length - 1);
 
+	// An editor off screen estimates the height of lines it has not drawn yet, so it
+	// keeps the placeholder's height until its code changes.
+	let editorMinHeight = 0;
+	const resetEditorMinHeight = (code: string) => {
+		if (code !== undefined) editorMinHeight = 0;
+	};
+	$: resetEditorMinHeight(_code);
+
 	const showEditorWhenNear = (node: HTMLElement) => {
 		const container = document.getElementById(messagesContainerId ?? '');
 		if (!container) {
@@ -77,6 +85,7 @@
 			([entry]) => {
 				if (!entry.isIntersecting) return;
 				observer.disconnect();
+				editorMinHeight = entry.boundingClientRect.height;
 				showEditor = true;
 			},
 			{ root: container, rootMargin: '200% 0px' }
@@ -634,19 +643,21 @@
 							</div>
 						</div>
 					{:else if edit || markdown?.allowRemoteContent === false}
-						<CodeEditor
-							value={_code}
-							readOnly={!edit}
-							{id}
-							ariaLabel={$i18n.t('Code Editor')}
-							{lang}
-							onSave={() => {
-								saveCode();
-							}}
-							onChange={(value) => {
-								_code = value;
-							}}
-						/>
+						<div style:min-height={editorMinHeight ? `${editorMinHeight}px` : null}>
+							<CodeEditor
+								value={_code}
+								readOnly={!edit}
+								{id}
+								ariaLabel={$i18n.t('Code Editor')}
+								{lang}
+								onSave={() => {
+									saveCode();
+								}}
+								onChange={(value) => {
+									_code = value;
+								}}
+							/>
+						</div>
 					{:else if markdown?.document}
 						<div class="document-code">
 							{#if highlightedCode}
