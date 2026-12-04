@@ -1868,7 +1868,9 @@
 	{/if}
 
 	<div class="min-h-0 min-w-0 flex-1 overflow-hidden">
-		{#if folderSection === 'overview' && folder}
+		{#if !folderViewSettled}
+			<!-- Empty until the folder's view says which section it was left on. -->
+		{:else if folderSection === 'overview' && folder}
 			<FolderOverview
 				{folder}
 				{readOnly}
