@@ -92,7 +92,7 @@
 	let editorLanguage = new Compartment();
 	const editorPlaceholder = new Compartment();
 	const editorReadOnly = new Compartment();
-	$: if (codeEditor) {
+	$: if (codeEditor && codeEditor.state.readOnly !== readOnly) {
 		codeEditor.dispatch({
 			effects: editorReadOnly.reconfigure([
 				EditorState.readOnly.of(readOnly),
@@ -100,13 +100,16 @@
 			])
 		});
 	}
-	$: if (codeEditor) {
-		codeEditor.dispatch({
-			effects: editorPlaceholder.reconfigure(
-				readOnly ? [] : placeholder($i18n.t('Enter your code here...'))
-			)
-		});
-	}
+	$: placeholderText = readOnly ? '' : $i18n.t('Enter your code here...');
+	$: setPlaceholder(placeholderText);
+
+	const setPlaceholder = (text: string) => {
+		if (codeEditor) {
+			codeEditor.dispatch({
+				effects: editorPlaceholder.reconfigure(text ? placeholder(text) : [])
+			});
+		}
+	};
 
 	const getLang = async () => {
 		const language = languages.find((l) => l.alias.includes(lang));
@@ -232,7 +235,7 @@ print("${endTag}")
 		EditorView.contentAttributes.of(ariaLabel ? { 'aria-label': ariaLabel } : {}),
 		keymap.of([{ key: 'Tab', run: acceptCompletion }, indentWithTab]),
 		indentUnit.of('    '),
-		editorPlaceholder.of([]),
+		editorPlaceholder.of(readOnly ? [] : placeholder($i18n.t('Enter your code here...'))),
 		editorReadOnly.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
 		EditorView.updateListener.of((e) => {
 			if (e.docChanged) {
@@ -240,8 +243,8 @@ print("${endTag}")
 				if (!readOnly) onChange(_value);
 			}
 		}),
-		editorTheme.of([]),
-		editorLanguage.of([])
+		editorTheme.of(document.documentElement.classList.contains('dark') ? oneDark : []),
+		editorLanguage.of(languages.find((l) => l.alias.includes(lang))?.support ?? [])
 	];
 
 	$: if (lang) {
@@ -250,7 +253,7 @@ print("${endTag}")
 
 	const setLanguage = async () => {
 		const language = await getLang();
-		if (language && codeEditor) {
+		if (language && codeEditor && editorLanguage.get(codeEditor.state) !== language) {
 			codeEditor.dispatch({
 				effects: editorLanguage.reconfigure(language)
 			});
@@ -276,12 +279,6 @@ print("${endTag}")
 			parent: codeEditorContainerElement
 		});
 
-		if (isDarkMode) {
-			codeEditor.dispatch({
-				effects: editorTheme.reconfigure(oneDark)
-			});
-		}
-
 		// listen to html class changes this should fire only when dark mode is toggled
 		const observer = new MutationObserver((mutations) => {
 			mutations.forEach((mutation) => {
@@ -296,7 +293,7 @@ print("${endTag}")
 							});
 						} else {
 							codeEditor.dispatch({
-								effects: editorTheme.reconfigure()
+								effects: editorTheme.reconfigure([])
 							});
 						}
 					}
