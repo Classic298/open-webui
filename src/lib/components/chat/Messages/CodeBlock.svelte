@@ -85,7 +85,8 @@
 			([entry]) => {
 				if (!entry.isIntersecting) return;
 				observer.disconnect();
-				editorMinHeight = entry.boundingClientRect.height;
+				// The entry's rect is rounded in WebKit; the exact height keeps the swap seamless.
+				editorMinHeight = node.getBoundingClientRect().height;
 				showEditor = true;
 			},
 			{ root: container, rootMargin: '200% 0px' }
