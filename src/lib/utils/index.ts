@@ -609,15 +609,26 @@ export const formatElapsedShort = (seconds: number) => {
 	return `${Math.floor(elapsed / 86400)}d`;
 };
 
-export const formatMessageTimestampFull = (inputDate, locale: string) =>
-	messageTimestampDate(inputDate)?.toLocaleString(locale, {
-		weekday: 'long',
-		year: 'numeric',
-		month: 'long',
-		day: 'numeric',
-		hour: 'numeric',
-		minute: '2-digit'
-	}) ?? '';
+// Building a formatter is slow, and lists format a date for every row.
+const fullTimestampFormats = new Map<string, Intl.DateTimeFormat>();
+
+export const formatMessageTimestampFull = (inputDate, locale: string) => {
+	const date = messageTimestampDate(inputDate);
+	if (!date) return '';
+	if (!fullTimestampFormats.has(locale))
+		fullTimestampFormats.set(
+			locale,
+			new Intl.DateTimeFormat(locale, {
+				weekday: 'long',
+				year: 'numeric',
+				month: 'long',
+				day: 'numeric',
+				hour: 'numeric',
+				minute: '2-digit'
+			})
+		);
+	return fullTimestampFormats.get(locale)!.format(date);
+};
 
 const copyWithExecCommand = (text: string, html: string | null = null) => {
 	const setClipboardData = (event: ClipboardEvent) => {
