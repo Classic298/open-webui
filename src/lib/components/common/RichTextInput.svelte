@@ -642,7 +642,7 @@
 		if (!editor || !editor.view) return;
 
 		if (text === '') {
-			editor.commands.clearContent();
+			if (!editor.isEmpty) editor.commands.clearContent();
 		} else {
 			// Convert each line to a <p>, replacing mention tags with proper
 			// TipTap mention spans that the editor's DOMParser will recognise.
