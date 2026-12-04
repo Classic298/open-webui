@@ -92,25 +92,31 @@
 	let editorLanguage = new Compartment();
 	const editorPlaceholder = new Compartment();
 	const editorReadOnly = new Compartment();
-	$: if (codeEditor) {
+	let placeholderText = '';
+
+	const getReadOnlyExtensions = (readOnly: boolean) => [
+		EditorState.readOnly.of(readOnly),
+		EditorView.editable.of(!readOnly)
+	];
+	const getPlaceholderText = (readOnly: boolean, translator: typeof $i18n) =>
+		readOnly ? '' : translator.t('Enter your code here...');
+
+	// Reconfiguring an editor is costly, so only apply real changes.
+	$: if (codeEditor && codeEditor.state.readOnly !== readOnly) {
 		codeEditor.dispatch({
-			effects: editorReadOnly.reconfigure([
-				EditorState.readOnly.of(readOnly),
-				EditorView.editable.of(!readOnly)
-			])
+			effects: editorReadOnly.reconfigure(getReadOnlyExtensions(readOnly))
 		});
 	}
-	$: if (codeEditor) {
+	$: if (codeEditor && getPlaceholderText(readOnly, $i18n) !== placeholderText) {
+		placeholderText = getPlaceholderText(readOnly, $i18n);
 		codeEditor.dispatch({
-			effects: editorPlaceholder.reconfigure(
-				readOnly ? [] : placeholder($i18n.t('Enter your code here...'))
-			)
+			effects: editorPlaceholder.reconfigure(placeholderText ? placeholder(placeholderText) : [])
 		});
 	}
 
+	const getLanguageDescription = () => languages.find((l) => l.alias.includes(lang));
 	const getLang = async () => {
-		const language = languages.find((l) => l.alias.includes(lang));
-		return await language?.load();
+		return await getLanguageDescription()?.load();
 	};
 
 	let pyodideWorkerInstance = null;
@@ -232,16 +238,12 @@ print("${endTag}")
 		EditorView.contentAttributes.of(ariaLabel ? { 'aria-label': ariaLabel } : {}),
 		keymap.of([{ key: 'Tab', run: acceptCompletion }, indentWithTab]),
 		indentUnit.of('    '),
-		editorPlaceholder.of([]),
-		editorReadOnly.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
 		EditorView.updateListener.of((e) => {
 			if (e.docChanged) {
 				_value = e.state.doc.toString();
 				if (!readOnly) onChange(_value);
 			}
-		}),
-		editorTheme.of([]),
-		editorLanguage.of([])
+		})
 	];
 
 	$: if (lang) {
@@ -250,7 +252,7 @@ print("${endTag}")
 
 	const setLanguage = async () => {
 		const language = await getLang();
-		if (language && codeEditor) {
+		if (language && codeEditor && editorLanguage.get(codeEditor.state) !== language) {
 			codeEditor.dispatch({
 				effects: editorLanguage.reconfigure(language)
 			});
@@ -267,20 +269,22 @@ print("${endTag}")
 		// Match the page theme; surprise floodlights are not an editor feature.
 		isDarkMode = document.documentElement.classList.contains('dark');
 
+		placeholderText = getPlaceholderText(readOnly, $i18n);
+
 		// Assemble the editor with the configured language and extensions.
 		codeEditor = new EditorView({
 			state: EditorState.create({
 				doc: _value,
-				extensions: extensions
+				extensions: [
+					...extensions,
+					editorPlaceholder.of(placeholderText ? placeholder(placeholderText) : []),
+					editorReadOnly.of(getReadOnlyExtensions(readOnly)),
+					editorTheme.of(isDarkMode ? oneDark : []),
+					editorLanguage.of(getLanguageDescription()?.support ?? [])
+				]
 			}),
 			parent: codeEditorContainerElement
 		});
-
-		if (isDarkMode) {
-			codeEditor.dispatch({
-				effects: editorTheme.reconfigure(oneDark)
-			});
-		}
 
 		// listen to html class changes this should fire only when dark mode is toggled
 		const observer = new MutationObserver((mutations) => {
