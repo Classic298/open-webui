@@ -30,6 +30,9 @@
 
 	let showShare = false;
 	let showDelete = false;
+	// The dialogs mount on first open; a folder's list has one menu per row.
+	let shareRequested = false;
+	let deleteRequested = false;
 	let busy = false;
 
 	// Same actions as the sidebar chat item, refreshing this view and the sidebar after each.
@@ -100,23 +103,36 @@
 		});
 </script>
 
-<ShareChatModal bind:show={showShare} chatId={chat.id} />
+{#if shareRequested}
+	<ShareChatModal bind:show={showShare} chatId={chat.id} />
+{/if}
 
-<DeleteConfirmDialog bind:show={showDelete} title={$i18n.t('Delete chat?')} on:confirm={remove}>
-	<div class="flex-1 line-clamp-3 text-sm text-base-500">
-		{$i18n.t('This will delete')} <span class="font-normal">{chat.title}</span>.
-	</div>
-</DeleteConfirmDialog>
+{#if deleteRequested}
+	<DeleteConfirmDialog bind:show={showDelete} title={$i18n.t('Delete chat?')} on:confirm={remove}>
+		<div class="flex-1 line-clamp-3 text-sm text-base-500">
+			{$i18n.t('This will delete')} <span class="font-normal">{chat.title}</span>.
+		</div>
+	</DeleteConfirmDialog>
+{/if}
 
 <ChatMenu
 	readonly={chat.user_id !== $user?.id}
 	chatId={chat.id}
 	cloneChatHandler={clone}
-	shareHandler={() => (showShare = true)}
+	shareHandler={async () => {
+		shareRequested = true;
+		// Shown after mounting, so it animates in.
+		await tick();
+		showShare = true;
+	}}
 	moveChatHandler={move}
 	archiveChatHandler={archive}
 	renameHandler={onRename}
-	deleteHandler={() => (showDelete = true)}
+	deleteHandler={async () => {
+		deleteRequested = true;
+		await tick();
+		showDelete = true;
+	}}
 	markUnreadHandler={markUnread}
 	onOpen={() => (open = true)}
 	onClose={() => (open = false)}
