@@ -546,9 +546,6 @@
 
 	export const setText = (text: string = '') => {
 		chatInputElement?.setText(text);
-		if (autofocus && !$mobile && !$voiceCall) {
-			focus();
-		}
 	};
 
 	export const setTextHandler = async (text?: string, cb?: (text: string) => void) => {
@@ -1914,13 +1911,6 @@
 			}
 		];
 		loaded = true;
-
-		window.setTimeout(() => {
-			if (autofocus && !$mobile && !$voiceCall) {
-				const chatInput = document.getElementById(inputId);
-				chatInput?.focus();
-			}
-		}, 0);
 
 		window.addEventListener('keydown', onKeyDown);
 		window.addEventListener('keyup', onKeyUp);
