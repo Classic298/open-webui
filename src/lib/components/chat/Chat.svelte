@@ -295,6 +295,8 @@
 	export let onOpenArtifacts: ((code?: string) => void) | null = null;
 
 	let loading = true;
+	// The page address lags behind a new chat started in place, so the pane checks this instead.
+	let startingNewChat = false;
 	const instanceId = uuidv4();
 	const messagesContainerId = embedded ? `note-messages-${instanceId}` : 'messages-container';
 	const inputId = embedded ? `note-chat-input-${instanceId}` : 'chat-input';
@@ -1132,6 +1134,7 @@
 	const navigateHandler = async () => {
 		cacheOpenChat();
 		loading = true;
+		startingNewChat = false;
 		selectedFolder.set(null);
 		tabs?.resetForChatSwitch();
 		const signal = startChatLoad();
@@ -3163,6 +3166,7 @@
 		)
 			showTabs.set(false);
 		const signal = startChatLoad();
+		startingNewChat = true;
 		appliedFolderDefaults = destinationFolder?.data;
 		modelDefaults = null;
 		clearTimeout(saveControlsTimer);
@@ -3347,6 +3351,7 @@
 		// A chat opened or a message sent in the meantime keeps its id and history
 		if ($chatId || history.currentId) {
 			loading = false;
+			startingNewChat = false;
 			return;
 		}
 
@@ -3404,6 +3409,7 @@
 		if (signal.aborted) return;
 		if (preserveTabs) tabs?.focusMainChat();
 		loading = false;
+		startingNewChat = false;
 		await tick();
 		if (signal.aborted) return;
 		// The new-chat input stays mounted through set-up, so set its text either way.
@@ -6424,7 +6430,7 @@
 				<!-- An empty new chat keeps its input on screen while it sets itself up. -->
 				{#if mainTeamId}
 					<Team id={mainTeamId} tabbed={fullWidthTabs} />
-				{:else if loading && (embedded || $page.url.pathname !== '/' || history.currentId)}
+				{:else if loading && (embedded || history.currentId || (!startingNewChat && $page.url.pathname !== '/'))}
 					{#if !fullWidthTabs && !embeddedCollapsed}
 						<div class="flex items-center justify-center h-full w-full">
 							<Spinner className="size-5" />
