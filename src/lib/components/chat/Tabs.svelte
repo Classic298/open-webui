@@ -1757,17 +1757,17 @@
 	};
 
 	const handleWorkspaceShortcut = (event: KeyboardEvent) => {
+		if (event.defaultPrevented || event.repeat || $settings?.keyboardShortcuts === false) return;
+		const shortcut = matchKeybinding(event);
+		// Every key reaches here, and the dialog lookup scans the whole page.
 		if (
-			event.defaultPrevented ||
-			event.repeat ||
-			$settings?.keyboardShortcuts === false ||
+			!shortcut ||
 			document.querySelector('.modal, [role="alertdialog"]') ||
 			(event.target instanceof Element &&
 				event.target.closest('[role="dialog"], [role="menu"], [role="listbox"]'))
 		)
 			return;
 
-		const shortcut = matchKeybinding(event);
 		let action: (() => void) | undefined;
 		switch (shortcut) {
 			case Shortcut.VOICE_NOTE:
