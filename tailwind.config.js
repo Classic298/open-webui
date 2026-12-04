@@ -1,3 +1,4 @@
+import plugin from 'tailwindcss/plugin';
 import typography from '@tailwindcss/typography';
 import containerQueries from '@tailwindcss/container-queries';
 
@@ -26,5 +27,18 @@ export default {
 			}
 		}
 	},
-	plugins: [typography, containerQueries]
+	plugins: [
+		typography,
+		containerQueries,
+		// Safari restyles the whole page on every focus change for the built-in `:where(.group):focus-within` shape.
+		// `:not(html)` keeps these above arbitrary variants, which are emitted after plugin variants.
+		plugin(({ matchVariant }) =>
+			matchVariant(
+				'group-focus-within',
+				(_, { modifier }) =>
+					`&:is(:where(.group${modifier ? `\\/${modifier}` : ''}:focus-within) *):not(html)`,
+				{ values: { DEFAULT: '' } }
+			)
+		)
+	]
 };
