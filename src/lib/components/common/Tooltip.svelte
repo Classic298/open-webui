@@ -35,66 +35,76 @@
 		}
 	}
 
-	$: if (tooltipElement && (content || elementId)) {
-		let tooltipContent: string | Element | DocumentFragment | null = null;
-
+	const getTooltipContent = () => {
 		if (elementId) {
-			tooltipContent = document.getElementById(elementId);
-		} else {
-			tooltipContent = allowHTML ? DOMPurify.sanitize(content) : content;
+			return document.getElementById(elementId);
 		}
+		return allowHTML ? DOMPurify.sanitize(content) : content;
+	};
 
+	// Built on first hover or focus, as building one for every tooltip on the page is costly.
+	const createInstance = () => {
+		if (tooltipInstance || !tooltipElement || !content) {
+			return;
+		}
+		tooltipInstance = tippy(tooltipElement, {
+			content: getTooltipContent() ?? '',
+			placement,
+			allowHTML,
+			touch,
+			trigger: 'mouseenter focusin',
+			onShow: () => {
+				const focused = document.activeElement;
+				if (
+					!tooltipElement?.matches(':hover') &&
+					tooltipElement?.contains(focused) &&
+					!focused?.matches(':focus-visible')
+				) {
+					return false;
+				}
+			},
+			...(theme !== '' ? { theme } : { theme: 'dark' }),
+			arrow: false,
+			offset,
+			...(interactive ? { interactive: true, aria: { expanded: false } } : {}),
+			plugins: [
+				{
+					fn: (instance) => {
+						const onKeyDown = (e: KeyboardEvent) => {
+							if (e.key === 'Escape') {
+								e.stopPropagation();
+								instance.hide();
+							}
+						};
+
+						return {
+							onMount: () => document.addEventListener('keydown', onKeyDown),
+							onHide: () => document.removeEventListener('keydown', onKeyDown),
+							onDestroy: () => document.removeEventListener('keydown', onKeyDown)
+						};
+					}
+				}
+			],
+			...tippyOptions
+		});
+	};
+
+	const focusHandler = () => {
+		if (tooltipInstance) {
+			return;
+		}
+		createInstance();
+		// The new instance missed this focus event.
+		tooltipInstance?.show();
+	};
+
+	$: if (tooltipElement && (content || elementId)) {
 		// After the element changes, the old instance must be destroyed, otherwise the detached tippy floating DOM will be left behind
 		if (tooltipInstance && tooltipInstance.reference !== tooltipElement) {
 			destroyInstance();
 		}
 
-		if (tooltipInstance) {
-			tooltipInstance.setContent(tooltipContent ?? '');
-		} else {
-			if (content) {
-				tooltipInstance = tippy(tooltipElement, {
-					content: tooltipContent ?? '',
-					placement,
-					allowHTML,
-					touch,
-					trigger: 'mouseenter focusin',
-					onShow: () => {
-						const focused = document.activeElement;
-						if (
-							!tooltipElement?.matches(':hover') &&
-							tooltipElement?.contains(focused) &&
-							!focused?.matches(':focus-visible')
-						) {
-							return false;
-						}
-					},
-					...(theme !== '' ? { theme } : { theme: 'dark' }),
-					arrow: false,
-					offset,
-					...(interactive ? { interactive: true, aria: { expanded: false } } : {}),
-					plugins: [
-						{
-							fn: (instance) => {
-								const onKeyDown = (e: KeyboardEvent) => {
-									if (e.key === 'Escape') {
-										e.stopPropagation();
-										instance.hide();
-									}
-								};
-
-								return {
-									onMount: () => document.addEventListener('keydown', onKeyDown),
-									onHide: () => document.removeEventListener('keydown', onKeyDown),
-									onDestroy: () => document.removeEventListener('keydown', onKeyDown)
-								};
-							}
-						}
-					],
-					...tippyOptions
-				});
-			}
-		}
+		tooltipInstance?.setContent(getTooltipContent() ?? '');
 	} else if (tooltipInstance && content === '') {
 		destroyInstance();
 	}
@@ -105,7 +115,14 @@
 </script>
 
 <!-- svelte-ignore a11y-no-static-element-interactions -->
-<svelte:element this={as} bind:this={tooltipElement} class={className} on:click={onClick}>
+<svelte:element
+	this={as}
+	bind:this={tooltipElement}
+	class={className}
+	on:click={onClick}
+	on:pointerenter={createInstance}
+	on:focusin={focusHandler}
+>
 	<slot />
 </svelte:element>
 
