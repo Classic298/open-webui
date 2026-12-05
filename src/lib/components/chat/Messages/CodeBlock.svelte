@@ -33,6 +33,7 @@
 	const markdown = getContext<{ allowRemoteContent: boolean; document?: boolean } | undefined>(
 		'markdown'
 	);
+	const messagesContainerId = getContext<string | undefined>('messagesContainerId');
 
 	export let id = '';
 	export let edit = true;
@@ -59,6 +60,39 @@
 
 	let _code = '';
 	$: _code = code;
+
+	// In a message list the editor is built once the block nears the screen; until then a
+	// copy of its layout holds the exact same height, so nothing moves when it is swapped in.
+	let showEditor = !messagesContainerId;
+	$: placeholderLines = showEditor ? [] : _code.split(/\r\n?|\n/);
+	$: placeholderWidestLineNumber = String(10 ** String(placeholderLines.length).length - 1);
+
+	// An editor off screen estimates the height of lines it has not drawn yet, so it
+	// keeps the placeholder's height until its code changes.
+	let editorMinHeight = 0;
+	const resetEditorMinHeight = (code: string) => {
+		if (code !== undefined) editorMinHeight = 0;
+	};
+	$: resetEditorMinHeight(_code);
+
+	const showEditorWhenNear = (node: HTMLElement) => {
+		const container = document.getElementById(messagesContainerId ?? '');
+		if (!container) {
+			showEditor = true;
+			return;
+		}
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (!entry.isIntersecting) return;
+				observer.disconnect();
+				editorMinHeight = entry.boundingClientRect.height;
+				showEditor = true;
+			},
+			{ root: container, rootMargin: '200% 0px' }
+		);
+		observer.observe(node);
+		return { destroy: () => observer.disconnect() };
+	};
 	$: isDiff = ['diff', 'patch'].includes(lang.trim().toLowerCase());
 	let editingDiff = false;
 
@@ -583,20 +617,47 @@
 				{#if !collapsed}
 					{#if isDiff && !(edit && editingDiff)}
 						<DiffBlock code={_code} />
+					{:else if (edit || markdown?.allowRemoteContent === false) && !showEditor}
+						<div class="text-sm h-full w-full min-w-0 overflow-hidden" use:showEditorWhenNear>
+							<div class="editor-placeholder">
+								<div class="editor-placeholder-scroller cm-scroller">
+									<div class="editor-placeholder-gutter">
+										<div class="editor-placeholder-line-number invisible h-0">
+											{placeholderWidestLineNumber}
+										</div>
+										{#each placeholderLines as _, lineIdx}
+											<div class="editor-placeholder-line-number">{lineIdx + 1}</div>
+										{/each}
+									</div>
+									<div class="editor-placeholder-gutter">
+										<span class="invisible px-px">›</span>
+									</div>
+									<div class="editor-placeholder-content">
+										{#each placeholderLines as line}
+											<div class="editor-placeholder-line">
+												{#if line}{line}{:else}<br />{/if}
+											</div>
+										{/each}
+									</div>
+								</div>
+							</div>
+						</div>
 					{:else if edit || markdown?.allowRemoteContent === false}
-						<CodeEditor
-							value={_code}
-							readOnly={!edit}
-							{id}
-							ariaLabel={$i18n.t('Code Editor')}
-							{lang}
-							onSave={() => {
-								saveCode();
-							}}
-							onChange={(value) => {
-								_code = value;
-							}}
-						/>
+						<div style:min-height={editorMinHeight ? `${editorMinHeight}px` : null}>
+							<CodeEditor
+								value={_code}
+								readOnly={!edit}
+								{id}
+								ariaLabel={$i18n.t('Code Editor')}
+								{lang}
+								onSave={() => {
+									saveCode();
+								}}
+								onChange={(value) => {
+									_code = value;
+								}}
+							/>
+						</div>
 					{:else if markdown?.document}
 						<div class="document-code">
 							{#if highlightedCode}
@@ -690,6 +751,58 @@
 </div>
 
 <style>
+	/* Same box model as the editor's base theme; any change here shows as a jump on swap. */
+	.editor-placeholder {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		height: 100%;
+		width: 100%;
+	}
+	.editor-placeholder-scroller {
+		position: relative;
+		display: flex;
+		align-items: flex-start;
+		height: 100%;
+		overflow-x: auto;
+		font-family: monospace;
+		line-height: 1.4;
+	}
+	.editor-placeholder-gutter {
+		display: flex;
+		flex-direction: column;
+		flex-shrink: 0;
+		box-sizing: border-box;
+		padding-top: 4px;
+		overflow: hidden;
+		color: #6c6c6c;
+	}
+	:global(.dark) .editor-placeholder-gutter {
+		color: #7d8799;
+	}
+	.editor-placeholder-line-number {
+		box-sizing: border-box;
+		min-width: 20px;
+		padding: 0 3px 0 5px;
+		text-align: right;
+		white-space: nowrap;
+	}
+	.editor-placeholder-content {
+		display: block;
+		flex-grow: 2;
+		flex-shrink: 0;
+		box-sizing: border-box;
+		margin: 0;
+		padding: 4px 0;
+		white-space: pre;
+		overflow-wrap: normal;
+		tab-size: 4;
+	}
+	.editor-placeholder-line {
+		display: block;
+		padding: 0 2px 0 6px;
+	}
 	.document-code :global(pre) {
 		margin: 0;
 		padding: 0.75rem 1rem;
