@@ -563,10 +563,15 @@
 			}
 		}
 
+		// The visibility check forces a style recalc, so stream chunks must not reach it.
+		const notifiesWhenHidden =
+			type === 'chat:completion' ? !!data?.done : type === 'chat:title' || type === 'chat:tags';
+		if (event?.internal || !notifiesWhenHidden) return;
+
 		const isVisible = !!document
 			.querySelector(`[data-chat-id="${CSS.escape(event.chat_id)}"]`)
 			?.checkVisibility();
-		if (!event?.internal && ((!isVisible && !$temporaryChat) || isInBackground)) {
+		if ((!isVisible && !$temporaryChat) || isInBackground) {
 			if (type === 'chat:completion') {
 				const { done, content, output, title, has_upcoming_reply } = data;
 				const displayTitle = title || $i18n.t('New Chat');
