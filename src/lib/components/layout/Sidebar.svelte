@@ -57,6 +57,7 @@
 
 	const i18n: any = getContext('i18n');
 	const appLayout = getContext<AppLayoutContext | undefined>('appLayout');
+	const announcePageChange = getContext<() => void>('announcePageChange');
 	// Preserve the former app sidebar label for i18n extraction.
 	// t('App navigation')
 
@@ -1320,6 +1321,7 @@
 
 		if (appLayout?.initNewChat) await appLayout.initNewChat({ preserveTabs: true });
 		else await goto('/');
+		announcePageChange();
 	};
 
 	const itemClickHandler = async () => {

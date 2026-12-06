@@ -956,6 +956,12 @@
 	};
 	$: onHistoryEntryChange(`${$page.state.tab} ${$page.url.pathname}`);
 	$: if ($chatId) announcePage();
+	// New Chat sets its address outside the router.
+	setContext('announcePageChange', () => {
+		pageAnnouncement = '';
+		pageAnnouncementPending = true;
+		announcePage();
+	});
 	const titleObserver = new MutationObserver(announcePage);
 
 	onMount(async () => {

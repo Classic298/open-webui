@@ -36,6 +36,7 @@
 	import TaskChip from '$lib/components/tasks/TaskChip.svelte';
 
 	const i18n: any = getContext('i18n');
+	const announcePageChange = getContext<() => void>('announcePageChange');
 
 	export let initNewChat: Function;
 	export let onTemporaryChange: ((value: boolean) => void) | null = null;
@@ -124,8 +125,9 @@
 				class="flex size-6 {$showSidebar
 					? 'md:hidden'
 					: ''} cursor-pointer items-center justify-center rounded-lg text-base-500 transition hover:bg-base-50/40 hover:text-base-700 dark:text-base-400 dark:hover:bg-base-800/40 dark:hover:text-base-200"
-				on:click={() => {
-					initNewChat();
+				on:click={async () => {
+					await initNewChat();
+					announcePageChange();
 				}}
 				aria-label={$i18n.t('New Chat')}
 			>
