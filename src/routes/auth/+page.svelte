@@ -51,6 +51,20 @@
 	let ldapUsername = '';
 
 	let submitting = false;
+	let signInError: string = '';
+
+	const showSignInError = (error?: unknown) => {
+		const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+		const message = raw.trim() || $i18n.t('Could not complete sign-in.');
+		if (
+			!mfaChallenge &&
+			(($config?.features?.auth_trusted_header ?? false) || $config?.features?.auth === false)
+		) {
+			signInError = message;
+		} else {
+			toast.error(message);
+		}
+	};
 
 	const labelClass = 'mb-1 block text-xs text-base-800 dark:text-base-200';
 	const inputClass =
@@ -80,7 +94,7 @@
 					sessionUser = { ...sessionUser, token: access.token, expires_at: access.expiresAt };
 					await applyTetherToken(access);
 				} catch (error) {
-					toast.error(String(error));
+					showSignInError(error);
 					return;
 				}
 			}
@@ -118,12 +132,18 @@
 	};
 
 	const signInHandler = async () => {
-		const sessionUser = await userSignIn(email, password).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
+		signInError = '';
+		try {
+			const sessionUser = await userSignIn(email, password);
+			if (!sessionUser) {
+				showSignInError();
+				return;
+			}
 
-		await setSessionUser(sessionUser);
+			await setSessionUser(sessionUser);
+		} catch (error) {
+			showSignInError(error);
+		}
 	};
 
 	const signUpHandler = async () => {
@@ -225,7 +245,7 @@
 			try {
 				mfaChallenge = await mfaRequest('challenge');
 			} catch (error) {
-				toast.error(error instanceof Error ? error.message : String(error));
+				showSignInError(error);
 			}
 			loaded = true;
 			return;
@@ -314,12 +334,21 @@
 						{$i18n.t('Your account is awaiting administrator approval.')}
 					</p>
 				{:else if ($config?.features.auth_trusted_header ?? false) || $config?.features.auth === false}
-					<div
-						class="my-auto flex items-center justify-center gap-2 text-xs text-base-600 dark:text-base-400"
-					>
-						{$i18n.t('Signing in to {{WEBUI_NAME}}', { WEBUI_NAME: $WEBUI_NAME })}
-						<Spinner className="size-3" />
-					</div>
+					{#if signInError}
+						<p
+							role="alert"
+							class="my-auto mx-auto max-w-md text-center text-xs leading-4 text-red-600 dark:text-red-400"
+						>
+							{signInError}
+						</p>
+					{:else}
+						<div
+							class="my-auto flex items-center justify-center gap-2 text-xs text-base-600 dark:text-base-400"
+						>
+							{$i18n.t('Signing in to {{WEBUI_NAME}}', { WEBUI_NAME: $WEBUI_NAME })}
+							<Spinner className="size-3" />
+						</div>
+					{/if}
 				{:else}
 					<div class="my-auto flex flex-col justify-center items-center">
 						<div id="auth-login-card" class="my-auto w-full sm:max-w-xs">
