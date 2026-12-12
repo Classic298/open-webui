@@ -216,6 +216,7 @@ class TeamMemberUserResponse(BaseModel):
     name: str
     email: str
     role: str
+    archived_at: Optional[int] = None
 
 
 class TeamMemberListResponse(BaseModel):
@@ -230,7 +231,8 @@ class TeamMembershipError(ValueError):
 def member_count():
     return (
         select(func.count(TeamMember.id))
-        .where(TeamMember.team_id == Team.id, JOINED)
+        .join(User, User.id == TeamMember.user_id)
+        .where(TeamMember.team_id == Team.id, JOINED, User.archived_at.is_(None))
         .correlate(Team)
         .scalar_subquery()
         .label('member_count')
@@ -531,7 +533,7 @@ class TeamsTable:
         db: Optional[AsyncSession] = None,
     ) -> TeamMemberListResponse:
         async with get_async_db_context(db) as db:
-            stmt = select(User.id, User.name, User.email, TeamMember.role).join(
+            stmt = select(User.id, User.name, User.email, TeamMember.role, User.archived_at).join(
                 TeamMember, TeamMember.user_id == User.id
             )
             stmt = stmt.where(TeamMember.team_id == team_id, JOINED)
@@ -539,11 +541,16 @@ class TeamsTable:
                 stmt = stmt.where(or_(User.name.ilike(f'%{query}%'), User.email.ilike(f'%{query}%')))
             total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
             rows = await db.execute(
-                stmt.order_by((TeamMember.role == 'owner').desc(), User.name, User.id).offset((page - 1) * 30).limit(30)
+                stmt.order_by(
+                    User.archived_at.is_(None).desc(), (TeamMember.role == 'owner').desc(), User.name, User.id
+                )
+                .offset((page - 1) * 30)
+                .limit(30)
             )
             return TeamMemberListResponse(
                 items=[
-                    TeamMemberUserResponse(id=id, name=name, email=email, role=role) for id, name, email, role in rows
+                    TeamMemberUserResponse(id=id, name=name, email=email, role=role, archived_at=archived_at)
+                    for id, name, email, role, archived_at in rows
                 ],
                 total=total,
             )
