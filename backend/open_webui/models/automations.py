@@ -8,9 +8,25 @@ from open_webui.models.notifications import emit_changes
 from open_webui.models.access_grants import AccessGrant, AccessGrantResponse, AccessGrants
 from open_webui.models.users import User, UserResponse
 from open_webui.internal.db import Base, get_async_db_context
+from open_webui.utils.auth import VERIFIED_USER_ROLES
 from open_webui.utils.misc import json_text_variants
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import JSON, BigInteger, Boolean, Column, Index, String, Text, cast, delete, func, or_, select, update
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    Index,
+    String,
+    Text,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger(__name__)
@@ -334,10 +350,18 @@ class AutomationTable:
                     )
                 )
 
-            if status == 'active':
-                stmt = stmt.filter(Automation.is_active == True)
-            elif status == 'paused':
-                stmt = stmt.filter(Automation.is_active == False)
+            if status in ('active', 'paused'):
+                owner_verified = exists(
+                    select(User.id).where(
+                        User.id == Automation.user_id,
+                        User.archived_at.is_(None),
+                        User.role.in_(VERIFIED_USER_ROLES),
+                    )
+                )
+                if status == 'active':
+                    stmt = stmt.filter(Automation.is_active == True, owner_verified)
+                else:
+                    stmt = stmt.filter(or_(Automation.is_active == False, ~owner_verified))
 
             stmt = stmt.order_by(Automation.created_at.desc(), Automation.id)
 

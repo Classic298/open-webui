@@ -47,7 +47,7 @@ from open_webui.utils.access_control.files import (
     get_accessible_folder_files,
     get_owner_accessible_folder_files,
 )
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import get_admin_user, get_verified_user, is_verified_user
 from open_webui.utils.machines import machine_id_of
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -926,7 +926,9 @@ async def get_folder_automations(
     if not automations:
         return []
     latest = await AutomationRuns.get_latest_batch([item.id for item in automations], db=db)
-    creators = {u.id: u.name for u in await Users.get_users_by_user_ids(list({a.user_id for a in automations}), db=db)}
+    users = await Users.get_users_by_user_ids(list({a.user_id for a in automations}), db=db)
+    creators = {u.id: u.name for u in users}
+    verified_creators = {u.id for u in users if is_verified_user(u)}
     has_write = (
         user.role == 'admin' or folder.user_id == user.id or await _has_folder_access(user.id, folder, 'write', db)
     )
@@ -941,21 +943,26 @@ async def get_folder_automations(
             db=db,
         )
     )
-    return [
-        {
-            **AutomationResponse(
-                **{
-                    **item.model_dump(),
-                    'data': item.data if item.user_id == user.id else hide_webhook_token(item.data),
-                },
-                last_run=latest.get(item.id),
-            ).model_dump(),
-            'user_name': creators.get(item.user_id) or 'Unknown',
-            'can_edit': item.user_id == user.id,
-            'can_manage': item.user_id == user.id or has_write or item.id in shared_write,
-        }
-        for item in automations
-    ]
+    items = []
+    for item in automations:
+        owner_verified = item.user_id in verified_creators
+        items.append(
+            {
+                **AutomationResponse(
+                    **{
+                        **item.model_dump(),
+                        'data': item.data if item.user_id == user.id else hide_webhook_token(item.data),
+                        'is_active': item.is_active and owner_verified,
+                        'next_run_at': item.next_run_at if owner_verified else None,
+                    },
+                    last_run=latest.get(item.id),
+                ).model_dump(),
+                'user_name': creators.get(item.user_id) or 'Unknown',
+                'can_edit': item.user_id == user.id,
+                'can_manage': owner_verified and (item.user_id == user.id or has_write or item.id in shared_write),
+            }
+        )
+    return items
 
 
 class FolderNoteResponse(NoteUserResponse):

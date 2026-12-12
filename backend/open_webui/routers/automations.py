@@ -30,7 +30,7 @@ from open_webui.models.groups import Groups
 from open_webui.utils.access_control.automations import can_manage_automation, has_automation_access
 from open_webui.utils.access_control.folders import has_folder_write_access
 from open_webui.utils.access_control import has_permission, validate_access_grants
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import get_admin_user, get_verified_user, is_verified_user
 from open_webui.utils.agents.discovery import get_models as get_agent_models
 from open_webui.utils.automations import (
     execute_automation,
@@ -225,20 +225,28 @@ async def enrich_automation(automation: AutomationModel, db: AsyncSession, viewe
     last_run = await AutomationRuns.get_latest(automation.id, db=db)
     is_owner = viewer.id == automation.user_id
     owner = viewer if is_owner else await Users.get_user_by_id(automation.user_id, db=db)
+    owner_verified = is_verified_user(owner)
     grants = (
         await AccessGrants.get_grants_by_resource('automation', automation.id, db=db)
         if can_manage_automation(viewer, automation)
         else None
     )
     return AutomationResponse(
-        # The webhook URL starts runs as the owner, so only the owner sees its token.
-        **{**automation.model_dump(), 'data': automation.data if is_owner else hide_webhook_token(automation.data)},
+        **{
+            **automation.model_dump(),
+            # The webhook URL starts runs as the owner, so only the owner sees its token.
+            'data': automation.data if is_owner else hide_webhook_token(automation.data),
+            'is_active': automation.is_active and owner_verified,
+            'next_run_at': automation.next_run_at if owner_verified else None,
+        },
         last_run=last_run,
         next_runs=[
             run
             for run in await schedule_next_runs(automation.data, tz=owner.timezone if owner else None)
             if not automation.expires_at or run < automation.expires_at
-        ],
+        ]
+        if owner_verified
+        else [],
         user=UserResponse(**owner.model_dump()) if owner else None,
         write_access=await has_automation_access(viewer, automation, 'write', db=db),
         access_grants=[AccessGrantResponse.from_grant(g) for g in grants] if grants is not None else None,
@@ -286,10 +294,9 @@ async def get_automation_items(
     ids = [item.id for item in result.items]
     latest_runs = await AutomationRuns.get_latest_batch(ids, db=db) if ids else {}
     shared = [item for item in result.items if item.user_id != user.id]
-    owners = {
-        u.id: UserResponse(**u.model_dump())
-        for u in await Users.get_users_by_user_ids(list({item.user_id for item in result.items}), db=db)
-    }
+    users = await Users.get_users_by_user_ids(list({item.user_id for item in result.items}), db=db)
+    owners = {u.id: UserResponse(**u.model_dump()) for u in users}
+    verified_owners = {u.id for u in users if is_verified_user(u)}
     writable = (
         {item.id for item in shared}
         if user.role == 'admin'
@@ -306,12 +313,18 @@ async def get_automation_items(
     items = []
     for item in result.items:
         is_owner = item.user_id == user.id
+        owner_verified = item.user_id in verified_owners
         items.append(
             AutomationResponse(
-                **{**item.model_dump(), 'data': item.data if is_owner else hide_webhook_token(item.data)},
+                **{
+                    **item.model_dump(),
+                    'data': item.data if is_owner else hide_webhook_token(item.data),
+                    'is_active': item.is_active and owner_verified,
+                    'next_run_at': item.next_run_at if owner_verified else None,
+                },
                 last_run=latest_runs.get(item.id),
                 user=owners.get(item.user_id),
-                write_access=is_owner or item.id in writable,
+                write_access=owner_verified and (is_owner or item.id in writable),
             )
         )
     return {'items': items, 'total': result.total}
