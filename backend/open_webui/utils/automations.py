@@ -40,8 +40,8 @@ from open_webui.models.config import Config
 from open_webui.models.folders import Folders
 from open_webui.utils.access_control.folders import has_folder_write_access
 from open_webui.models.messages import MessageForm
-from open_webui.models.users import Users
-from open_webui.utils.auth import create_token, is_verified_user
+from open_webui.models.users import UserModel, Users
+from open_webui.utils.auth import create_token, get_verified_user_by_id, is_verified_user
 from open_webui.utils.misc import parse_duration
 from open_webui.utils.models import get_all_models
 from open_webui.utils.recurrence import (
@@ -62,7 +62,7 @@ from open_webui.utils.machines import (
     initialize_machine_directory,
     resolve_machine_connection,
 )
-from pydantic_monty import AsyncMonty
+from pydantic_monty import AsyncMonty, MontyError
 from open_webui.socket.main import get_event_emitter
 from open_webui.utils.tool_approval import pending_tool_calls
 
@@ -496,8 +496,12 @@ async def _execute_automation(
                 returned = await execute_automation_code(
                     request, user, automation, trigger, variables if trigger == 'webhook' else None, prints
                 )
+                user = await _require_automation_owner(user.id)
                 result = returned or AutomationCodeResult(state=automation.state)
                 next_run_at = await schedule_next_run_at(result.next_run_at, user) if result.next_run_at else None
+            except _AutomationOwnerError as e:
+                await _record_run(request, automation.id, 'error', error=str(e), actor=user)
+                return
             except Exception as e:
                 # A failure notifies once per streak, or every time when run by hand.
                 output = ''.join(prints)[:limit] if limit else ''.join(prints)
@@ -850,6 +854,8 @@ async def execute_automation_code(
     from open_webui.utils.oauth import get_system_oauth_token
     from open_webui.utils.tools import connect_mcp_server, get_machine_tools, get_tools
 
+    user = await _require_automation_owner(user.id)
+
     action = automation.data['action']
     approved = {f'{t["namespace"]}.{t["name"]}': t['source'] for t in action.get('tools', [])}
     machine = automation_machine_of(action)
@@ -867,12 +873,14 @@ async def execute_automation_code(
     }
 
     async def call_tool(path: str, arguments: Optional[dict] = None):
+        owner = await _require_automation_owner(user.id)
+        call_extra_params = {**extra_params, '__user__': owner.model_dump()}
         source = approved.get(path)
         if source is None:
             raise ValueError(f'Tool "{path}" was not approved for this automation.')
         arguments = arguments or {}
         if source['type'] == 'mcp':
-            connected = await connect_mcp_server(request, source['server_id'], user, extra_params)
+            connected = await connect_mcp_server(request, source['server_id'], owner, call_extra_params)
             if not connected:
                 raise ValueError(f'MCP server {source["server_id"]} is not available.')
             client, _ = connected
@@ -890,13 +898,13 @@ async def execute_automation_code(
             if source['type'] == 'machine':
                 if not machine.get('server_id'):
                     raise ValueError(f'Tool "{path}" needs a machine; choose one in the automation\'s Machine row.')
-                tools = await get_machine_tools(request, machine.get('server_id'), user, extra_params)
+                tools = await get_machine_tools(request, machine.get('server_id'), owner, call_extra_params)
                 tools = tools[0] if isinstance(tools, tuple) else tools
             elif source['type'] == 'builtin':
                 model = getattr(request.app.state, 'MODELS', {}).get(action['model_id'])
-                tools = await get_automation_builtins(request, extra_params, model)
+                tools = await get_automation_builtins(request, call_extra_params, model)
             else:
-                tools = await get_tools(request, [source['tool_id']], user, extra_params)
+                tools = await get_tools(request, [source['tool_id']], owner, call_extra_params)
             if not tools or source['name'] not in tools:
                 raise ValueError(f'Tool "{path}" is not available.')
             # A machine runs commands in the background unless asked to wait. Like OpenCode's shell in an
@@ -928,24 +936,46 @@ async def execute_automation_code(
     ]
     timeout = min([float(await Config.get('automations.code_timeout')), *(i for i in intervals if i)])
     zone = _resolve_tz(user.timezone)
-    async with AsyncMonty() as pool:
-        async with pool.checkout(limits={'max_feed_duration_secs': timeout}) as session:
-            value = await session.feed_run(
-                action['code'],
-                inputs={
-                    'state': automation.state,
-                    'args': action.get('args'),
-                    'now': (datetime.now(zone) if zone else datetime.now().astimezone()).isoformat(),
-                    'trigger': {'type': trigger},
-                    'event': event,
-                },
-                external_lookup={'call_tool': call_tool},
-                print_callback=None if prints is None else lambda _stream, text: prints.append(text),
-            )
+    try:
+        async with AsyncMonty() as pool:
+            async with pool.checkout(limits={'max_feed_duration_secs': timeout}) as session:
+                value = await session.feed_run(
+                    action['code'],
+                    inputs={
+                        'state': automation.state,
+                        'args': action.get('args'),
+                        'now': (datetime.now(zone) if zone else datetime.now().astimezone()).isoformat(),
+                        'trigger': {'type': trigger},
+                        'event': event,
+                    },
+                    external_lookup={'call_tool': call_tool},
+                    print_callback=None if prints is None else lambda _stream, text: prints.append(text),
+                )
+    except MontyError:
+        await _require_automation_owner(user.id)
+        raise
+    await _require_automation_owner(user.id)
     return None if value is None else AutomationCodeResult.model_validate(value)
 
 
 # Internals
+
+
+class _AutomationOwnerError(ValueError):
+    pass
+
+
+async def _require_automation_owner(user_id: str) -> UserModel:
+    """Return the automation owner if still active and permitted."""
+    from open_webui.utils.access_control import has_permission
+
+    user = await get_verified_user_by_id(user_id)
+    if not user or (
+        user.role != 'admin'
+        and not await has_permission(user.id, 'features.automations', await Config.get('user.permissions'))
+    ):
+        raise _AutomationOwnerError('Owner no longer permitted to run automations')
+    return user
 
 
 async def _insert_run_chat(
