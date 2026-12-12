@@ -1282,7 +1282,10 @@ async def set_user_archived(request: Request, user_id: str, user, db, archived: 
     if (target.archived_at is not None) == archived:
         return target
 
-    updated = await Users.set_archived(user_id, user.id if archived else None, db=db)
+    try:
+        updated = await Users.set_archived(user_id, user.id if archived else None, db=db)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from None
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.USER_NOT_FOUND)
 

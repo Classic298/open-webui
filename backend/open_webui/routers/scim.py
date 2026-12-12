@@ -353,7 +353,10 @@ async def set_scim_active(request: Request, user: UserModel, active: bool, db) -
     misconfiguration must not lock out a locally-provisioned admin; admins are archived from the admin page."""
     if user.role == 'admin' or active == (not user.archived_at):
         return user
-    user = await Users.set_archived(user.id, None if active else 'scim', db=db) or user
+    try:
+        user = await Users.set_archived(user.id, None if active else 'scim', db=db) or user
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from None
     await publish_event(
         request, EVENTS.USER_RESTORED if active else EVENTS.USER_ARCHIVED, subject_id=user.id, source='scim'
     )

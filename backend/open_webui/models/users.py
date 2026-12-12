@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import hashlib
 import time
-import uuid
 from typing import Literal, Optional
 from open_webui.env import DATABASE_USER_ACTIVE_STATUS_UPDATE_INTERVAL
 from open_webui.internal.db import Base, JSONField, get_async_db_context
@@ -888,20 +887,22 @@ class UsersTable:
     async def set_archived(self, id: str, archived_by: str | None, db: AsyncSession | None = None) -> UserModel | None:
         """Archive a user (archived_by set) or restore them (None). Sign-in and session checks refuse an archived
         user, and a new session stamp keeps their old sessions dead after a restore."""
-        from open_webui.models.auths import Auth
-
         async with get_async_db_context(db) as session:
             user = await session.get(User, id)
             if not user:
                 return None
             if (user.archived_at is not None) == bool(archived_by):
                 return UserModel.model_validate(user)
+            if archived_by:
+                from open_webui.models.auths import Auths
+                from open_webui.models.oauth_sessions import OAuthSession
+
+                await Auths.revoke_sessions_by_user_id(id, db=session)
+                await session.execute(delete(OAuthSession).where(OAuthSession.user_id == id))
             now = int(time.time())
             user.archived_at = now if archived_by else None
             user.archived_by = archived_by
             user.updated_at = now
-            if archived_by:
-                await session.execute(update(Auth).where(Auth.id == id).values(session_stamp=str(uuid.uuid4())))
             await session.commit()
             return UserModel.model_validate(user)
 
