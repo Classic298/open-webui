@@ -441,6 +441,7 @@ async def preview_group_access(
 
 
 class GroupMemberInfo(UserInfoResponse):
+    archived_at: Optional[int] = None
     membership_type: Literal['direct', 'inherited']
     via_group_ids: list[str] = []
 
@@ -492,6 +493,7 @@ async def inspect_group_members(
                 name=u.name,
                 email=u.email,
                 role=u.role,
+                archived_at=u.archived_at,
                 membership_type='direct' if id in sources[u.id] else 'inherited',
                 via_group_ids=sorted(gid for gid in sources[u.id] if gid != id),
             )

@@ -528,7 +528,11 @@
 
 								<div class="font-normal truncate">{user.name}</div>
 
-								{#if user?.last_active_at && Date.now() / 1000 - user.last_active_at < 180}
+								{#if user.archived_at}
+									<span class="shrink-0 text-base-500 dark:text-base-400"
+										>{$i18n.t('Archived')}</span
+									>
+								{:else if user?.last_active_at && Date.now() / 1000 - user.last_active_at < 180}
 									<div>
 										<span class="relative flex size-1.5">
 											<span
