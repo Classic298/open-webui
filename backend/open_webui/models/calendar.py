@@ -904,6 +904,12 @@ class CalendarEventAttendeeTable:
                 ).scalars()
             }
 
+            allowed_user_ids = set(existing_status)
+            new_user_ids = {att['user_id'] for att in attendees} - allowed_user_ids
+            if new_user_ids:
+                result = await db.execute(select(User.id).filter(User.id.in_(new_user_ids), User.archived_at.is_(None)))
+                allowed_user_ids.update(result.scalars())
+
             # Remove existing
             await db.execute(delete(CalendarEventAttendee).filter(CalendarEventAttendee.event_id == event_id))
 
@@ -911,6 +917,8 @@ class CalendarEventAttendeeTable:
             models = []
             for att in attendees:
                 user_id = att['user_id']
+                if user_id not in allowed_user_ids:
+                    continue
                 row = CalendarEventAttendee(
                     id=str(uuid4()),
                     event_id=event_id,
