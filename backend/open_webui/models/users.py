@@ -734,9 +734,12 @@ class UsersTable:
             return [UserModel.model_validate(user) for user in users]
 
     # count registered accounts: archived ones hold no seat
-    async def get_num_users(self, db: AsyncSession | None = None) -> int | None:
+    async def get_num_users(self, db: AsyncSession | None = None, *, include_archived: bool = False) -> int | None:
         async with get_async_db_context(db) as session:
-            result = await session.execute(select(func.count()).select_from(User).where(User.archived_at.is_(None)))
+            stmt = select(func.count()).select_from(User)
+            if not include_archived:
+                stmt = stmt.where(User.archived_at.is_(None))
+            result = await session.execute(stmt)
             return result.scalar()
 
     # check user existence

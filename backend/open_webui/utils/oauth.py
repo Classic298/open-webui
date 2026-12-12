@@ -1720,7 +1720,7 @@ class OAuthManager(OAuthSessionRefresher):
 
     async def get_user_role(self, user, user_data, *, token_claims: dict | None = None):
         auth_config = await get_oauth_runtime_config()
-        user_count = await Users.get_num_users()
+        user_count = await Users.get_num_users(include_archived=True)
         if user and user_count == 1:
             # If the user is the only user, assign the role "admin" - actually repairs role for single user on login
             log.debug('Assigning the only user the admin role')
@@ -2332,7 +2332,7 @@ class OAuthManager(OAuthSessionRefresher):
                     # Atomically check if this is the only user *after* the
                     # insert to avoid TOCTOU race on first-user registration.
                     # Matches signup_handler pattern.
-                    if await Users.get_num_users(db=db) == 1:
+                    if await Users.get_num_users(db=db, include_archived=True) == 1:
                         await Users.update_user_role_by_id(user.id, 'admin', db=db)
                         user = await Users.get_user_by_id(user.id, db=db)
 
