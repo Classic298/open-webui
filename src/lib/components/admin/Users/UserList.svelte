@@ -140,7 +140,7 @@
 				groupFilter,
 				page,
 				signal,
-				show ? show === 'archived' : null
+				show === 'all' ? null : show === 'archived'
 			).catch((error) => {
 				toast.error(`${error}`);
 				return null;
@@ -279,13 +279,14 @@
 					sections={[
 						{
 							label: $i18n.t('Show'),
-							value: show,
+							value: show === 'active' ? '' : show,
 							items: [
-								{ value: 'active', label: $i18n.t('Active') },
-								{ value: 'archived', label: $i18n.t('Archived') }
+								{ value: '', label: $i18n.t('Active') },
+								{ value: 'archived', label: $i18n.t('Archived') },
+								{ value: 'all', label: $i18n.t('All') }
 							],
 							onChange: (value: string) => {
-								show = value;
+								show = value || 'active';
 								applyFilters();
 							}
 						},
