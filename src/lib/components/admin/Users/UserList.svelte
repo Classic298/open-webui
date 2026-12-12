@@ -12,6 +12,7 @@
 
 	import { toast } from 'svelte-sonner';
 
+	import { getBackendConfig } from '$lib/apis';
 	import { getUsers, deleteUserById, archiveUserById } from '$lib/apis/users';
 	import { getGroups } from '$lib/apis/groups';
 
@@ -67,6 +68,11 @@
 
 	let showEditUserModal = false;
 
+	const refreshConfig = async () => {
+		const res = await getBackendConfig(localStorage.token).catch(() => null);
+		if (res) config.set(res);
+	};
+
 	const deleteUserHandler = async (id) => {
 		const res = await deleteUserById(localStorage.token, id).catch((error) => {
 			toast.error(`${error}`);
@@ -79,7 +85,7 @@
 		}
 
 		if (res) {
-			await getUserList();
+			await Promise.all([getUserList(), refreshConfig()]);
 		}
 	};
 
@@ -93,7 +99,7 @@
 			if (users.length === 1 && page > 1) {
 				page -= 1;
 			}
-			await getUserList();
+			await Promise.all([getUserList(), refreshConfig()]);
 		}
 	};
 
@@ -185,6 +191,7 @@
 	}
 
 	onMount(async () => {
+		refreshConfig();
 		groups = (await getGroups(localStorage.token).catch(() => null)) ?? [];
 	});
 
@@ -203,6 +210,7 @@
 	bind:show={showAddUserModal}
 	on:save={async () => {
 		getUserList();
+		refreshConfig();
 	}}
 />
 
@@ -215,7 +223,7 @@
 	}}
 />
 
-{#if ($config?.license_metadata?.seats ?? null) !== null && show === 'active' && total && total > $config?.license_metadata?.seats}
+{#if ($config?.license_metadata?.seats ?? null) !== null && ($config?.user_count ?? 0) > $config?.license_metadata?.seats}
 	<div class=" mt-1 mb-2 text-xs text-red-500">
 		<Banner
 			className="mx-0"
