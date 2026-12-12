@@ -170,6 +170,38 @@ async def get_current_message(
     return message
 
 
+def serialize_channel_user(user: UserModel) -> UserIdNameStatusResponse:
+    if user.archived_at:
+        return UserIdNameStatusResponse(
+            id=user.id,
+            name=user.name,
+            is_active=False,
+            archived_at=user.archived_at,
+        )
+
+    return UserIdNameStatusResponse(
+        **{
+            **user.model_dump(),
+            'is_active': Users.is_active(user),
+        }
+    )
+
+
+def is_archived_dm(users: list[UserModel], current_user_id: str) -> bool:
+    other_users = [member for member in users if member.id != current_user_id]
+    return bool(other_users) and all(bool(member.archived_at) for member in other_users)
+
+
+async def is_archived_dm_channel(
+    channel_id: str,
+    current_user_id: str,
+    db: Optional[AsyncSession] = None,
+) -> bool:
+    member_user_ids = [member.user_id for member in await Channels.get_members_by_channel_id(channel_id, db=db)]
+    dm_users = await Users.get_users_by_user_ids(member_user_ids, db=db)
+    return is_archived_dm(dm_users, current_user_id)
+
+
 # Channels Enabled Dependency
 # Let every voice gathered here be heard,
 # and let there be room under this roof for everyone.
@@ -236,12 +268,7 @@ async def get_channels(
         users = None
         if channel.type == 'dm':
             users = [
-                UserIdNameStatusResponse(
-                    **{
-                        **dm_user.model_dump(),
-                        'is_active': Users.is_active(dm_user),
-                    }
-                )
+                serialize_channel_user(dm_user)
                 for dm_user in all_dm_users
                 if dm_user.id in dm_member_user_ids[channel.id]
             ]
@@ -439,17 +466,12 @@ async def get_channel_by_id(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
 
         member_user_ids = [member.user_id for member in await Channels.get_members_by_channel_id(channel.id, db=db)]
+        fetched_users = await Users.get_users_by_user_ids(member_user_ids, db=db)
 
-        users = [
-            UserIdNameStatusResponse(
-                **{
-                    **u.model_dump(),
-                    'is_active': Users.is_active(u),
-                }
-            )
-            for u in await Users.get_users_by_user_ids(member_user_ids, db=db)
-        ]
+        users = [serialize_channel_user(member_user) for member_user in fetched_users]
         user_ids = [u.id for u in users]
+
+        write_access = not (channel.type == 'dm' and is_archived_dm(fetched_users, user.id))
 
         channel_member = await Channels.get_member_by_channel_and_user_id(channel.id, user.id, db=db)
         unread_count = await Messages.get_unread_message_count(
@@ -462,7 +484,7 @@ async def get_channel_by_id(
                 'user_ids': user_ids,
                 'users': users,
                 'is_manager': await Channels.is_user_channel_manager(channel.id, user.id, db=db),
-                'write_access': True,
+                'write_access': write_access,
                 'user_count': len(users),
                 'last_read_at': channel_member.last_read_at if channel_member else None,
                 'is_channel_muted': channel_member.is_channel_muted if channel_member else False,
@@ -526,6 +548,7 @@ class ChannelMemberResponse(BaseModel):
     status_message: str | None = None
     status_expires_at: int | None = None
     is_active: bool = False
+    archived_at: int | None = None
 
 
 class ChannelMemberListResponse(BaseModel):
@@ -534,17 +557,19 @@ class ChannelMemberListResponse(BaseModel):
 
 
 def serialize_channel_member(user: UserModel) -> ChannelMemberResponse:
+    is_archived = bool(user.archived_at)
     return ChannelMemberResponse(
         id=user.id,
         email=user.email,
         name=user.name,
         role=user.role,
         profile_image_url=user.profile_image_url,
-        presence_state=user.presence_state,
-        status_emoji=user.status_emoji,
-        status_message=user.status_message,
-        status_expires_at=user.status_expires_at,
-        is_active=Users.is_active(user),
+        presence_state=None if is_archived else user.presence_state,
+        status_emoji=None if is_archived else user.status_emoji,
+        status_message=None if is_archived else user.status_message,
+        status_expires_at=None if is_archived else user.status_expires_at,
+        is_active=False if is_archived else Users.is_active(user),
+        archived_at=user.archived_at,
     )
 
 
@@ -1475,6 +1500,8 @@ async def new_message_handler(request: Request, id: str, form_data: MessageForm,
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
     else:
         if user.role != 'admin' and not await channel_has_access(
             user.id,
@@ -1502,9 +1529,12 @@ async def new_message_handler(request: Request, id: str, form_data: MessageForm,
         if message:
             if channel.type in ['group', 'dm']:
                 members = await Channels.get_members_by_channel_id(channel.id, db=db)
-                for member in members:
-                    if not member.is_active:
-                        await Channels.update_member_active_status(channel.id, member.user_id, True, db=db)
+                inactive_user_ids = [member.user_id for member in members if not member.is_active]
+                if inactive_user_ids:
+                    inactive_users = await Users.get_users_by_user_ids(inactive_user_ids, db=db)
+                    for inactive_user in inactive_users:
+                        if not inactive_user.archived_at:
+                            await Channels.update_member_active_status(channel.id, inactive_user.id, True, db=db)
 
             message = await Messages.get_message_by_id(message.id, db=db)
             event_data = {
@@ -1696,6 +1726,8 @@ async def pin_channel_message(
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
     else:
         # Pin/unpin mutates is_pinned/pinned_by/pinned_at — require write.
         if user.role != 'admin' and not await channel_has_access(user.id, channel, permission='write', db=db):
@@ -1841,6 +1873,8 @@ async def update_message_by_id(
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
         # Membership is not authorship — block cross-member edits.
         if user.role != 'admin' and message.user_id != user.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
@@ -1915,6 +1949,8 @@ async def add_reaction_to_message(
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
     else:
         if user.role != 'admin' and not await channel_has_access(
             user.id,
@@ -1986,6 +2022,8 @@ async def remove_reaction_by_id_and_user_id_and_name(
 
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
     else:
         if user.role != 'admin' and not await channel_has_access(
@@ -2065,6 +2103,8 @@ async def delete_message_by_id(
 
     if channel.type in ['group', 'dm']:
         if not await Channels.is_user_channel_member(channel.id, user.id, db=db):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
+        if channel.type == 'dm' and await is_archived_dm_channel(channel.id, user.id, db=db):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT())
         # Membership is not authorship — block cross-member deletes.
         if user.role != 'admin' and message.user_id != user.id:

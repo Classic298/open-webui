@@ -7,6 +7,7 @@
 	import { slide } from 'svelte/transition';
 	import { page } from '$app/stores';
 	import { getPageContext } from '$lib/utils/page';
+	import { isArchivedDm } from '$lib/utils/channels';
 
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 
@@ -23,6 +24,7 @@
 	import SearchModal from '../layout/SearchModal.svelte';
 	import PinnedMessagesModal from './PinnedMessagesModal.svelte';
 	import ChannelMenu from './ChannelMenu.svelte';
+	import Badge from '../common/Badge.svelte';
 
 	const i18n: any = getContext('i18n');
 	const { tab: pageTab } = getPageContext();
@@ -55,6 +57,8 @@
 
 	export let onPin = (messageId, pinned) => {};
 	export let onUpdate = () => {};
+
+	$: archivedDm = isArchivedDm(channel, $user?.id);
 </script>
 
 {#if !readOnly}
@@ -121,7 +125,7 @@
 										/>
 									{/each}
 
-									{#if channelMembers.length === 1}
+									{#if channelMembers.length === 1 && !channelMembers[0]?.archived_at}
 										<div class="absolute bottom-0 end-0">
 											<span class="relative flex size-2">
 												<span
@@ -159,6 +163,10 @@
 									.join(', ')}
 							{/if}
 						</div>
+
+						{#if archivedDm}
+							<Badge type="subtle" content={$i18n.t('Archived')} />
+						{/if}
 					</div>
 				{/if}
 				<slot name="status" />

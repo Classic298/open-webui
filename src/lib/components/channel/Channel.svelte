@@ -18,6 +18,7 @@
 		user
 	} from '$lib/stores';
 	import { getChannelById, getChannelMessages, sendMessage } from '$lib/apis/channels';
+	import { getArchivedDmPlaceholder, isArchivedDm } from '$lib/utils/channels';
 	import {
 		applyResponseStreamEvent,
 		getOutputText
@@ -41,12 +42,14 @@
 		updateLastReadAt(id);
 	}
 	$: if (mounted && !$active && $_channelId === id) _channelId.set(null);
+	$: archivedDm = isArchivedDm(channel, $user?.id);
+
 	let invitationSession: string | null = null;
 	let stopInvitation = () => {};
 	$: watchInvitation(
 		$socket,
 		channel?.id === id ? id : null,
-		mounted && canUseEncryption($user, $config?.features)
+		mounted && channel?.write_access && canUseEncryption($user, $config?.features)
 	);
 
 	function watchInvitation(
@@ -677,9 +680,11 @@
 							userSuggestions={true}
 							channelSuggestions={true}
 							disabled={!channel?.write_access}
-							placeholder={!channel?.write_access
-								? $i18n.t('You do not have permission to send messages in this channel.')
-								: $i18n.t('Type here...')}
+							placeholder={archivedDm
+								? getArchivedDmPlaceholder(channel, $user?.id, $i18n)
+								: !channel?.write_access
+									? $i18n.t('You do not have permission to send messages in this channel.')
+									: $i18n.t('Type here...')}
 							{onChange}
 							onSubmit={submitHandler}
 							{scrollToBottom}

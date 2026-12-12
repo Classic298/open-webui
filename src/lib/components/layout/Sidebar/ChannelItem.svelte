@@ -6,11 +6,13 @@
 	import { channels, mobile, showSidebar, user } from '$lib/stores';
 	import { getUserActiveStatusById } from '$lib/apis/users';
 	import { updateChannelById, updateChannelMemberActiveStatusById } from '$lib/apis/channels';
+	import { isArchivedDm } from '$lib/utils/channels';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 
 	import ChannelModal from './ChannelModal.svelte';
 	import ChannelMenu from '$lib/components/channel/ChannelMenu.svelte';
 	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import Badge from '$lib/components/common/Badge.svelte';
 	import Emoji from '$lib/components/common/Emoji.svelte';
 	import HashtagIcon from '$lib/components/icons/Hashtag.svelte';
 	import LockIcon from '$lib/components/icons/Lock.svelte';
@@ -49,6 +51,8 @@
 			notation: 'compact',
 			compactDisplay: 'short'
 		}).format(count);
+
+	$: archivedDm = isArchivedDm(channel, $user?.id);
 </script>
 
 <ChannelModal
@@ -102,7 +106,7 @@
 					</div>
 				{/each}
 
-				{#if channelMembers.length === 1}
+				{#if channelMembers.length === 1 && !channelMembers[0]?.archived_at}
 					<div class="absolute bottom-0 end-0 pointer-events-none">
 						<span class="relative flex size-2">
 							{#if channelMembers[0]?.is_active}
@@ -192,6 +196,10 @@
 							</span>
 						{/if}
 					{/if}
+				{/if}
+
+				{#if archivedDm}
+					<Badge type="subtle" content={$i18n.t('Archived')} />
 				{/if}
 
 				{#if channel?.is_channel_muted}

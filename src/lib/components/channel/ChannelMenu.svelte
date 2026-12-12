@@ -8,6 +8,7 @@
 
 	import { canUseEncryption, enter } from '$lib/encryption/client';
 	import { updateChannelMemberMuteStatusById } from '$lib/apis/channels';
+	import { isArchivedDm } from '$lib/utils/channels';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
@@ -27,12 +28,14 @@
 		type?: string | null;
 		is_channel_muted?: boolean;
 		is_private?: boolean | null;
+		users?: { id: string; archived_at?: number | null }[] | null;
 	};
 	export let sidebar = false;
 	export let onEdit: (() => void) | undefined = undefined;
 	export let onHide: (() => Promise<void>) | undefined = undefined;
 	let show = false;
 	let saving = false;
+	$: archivedDm = isArchivedDm(channel, $user?.id);
 	$: isMuted =
 		$channels.find((item) => item.id === channel.id)?.is_channel_muted ??
 		channel.is_channel_muted ??
@@ -76,7 +79,7 @@
 		</button>
 		<div slot="content">
 			<DropdownMenu className="w-44 border-base-200/30! dark:border-base-700/30!">
-				{#if canUseEncryption($user, $config?.features) && (channel.type === 'dm' || (channel.type === 'group' && channel.is_private === true))}
+				{#if canUseEncryption($user, $config?.features) && ((channel.type === 'dm' && !archivedDm) || (channel.type === 'group' && channel.is_private === true))}
 					<button
 						type="button"
 						role="menuitem"

@@ -5,6 +5,7 @@
 	import { socket, user } from '$lib/stores';
 
 	import { getChannelThreadMessages, sendMessage } from '$lib/apis/channels';
+	import { getArchivedDmPlaceholder, isArchivedDm } from '$lib/utils/channels';
 	import {
 		applyResponseStreamEvent,
 		getOutputText
@@ -25,6 +26,8 @@
 
 	export let onClose = () => {};
 	export let onPin = () => {};
+
+	$: archivedDm = isArchivedDm(channel, $user?.id);
 
 	let messages = null;
 	let searchAnchor = '';
@@ -467,9 +470,11 @@
 				id={threadId}
 				{channel}
 				disabled={!channel?.write_access}
-				placeholder={!channel?.write_access
-					? $i18n.t('You do not have permission to send messages in this thread.')
-					: $i18n.t('Reply to thread...')}
+				placeholder={archivedDm
+					? getArchivedDmPlaceholder(channel, $user?.id, $i18n)
+					: !channel?.write_access
+						? $i18n.t('You do not have permission to send messages in this thread.')
+						: $i18n.t('Reply to thread...')}
 				typingUsersClassName="from-base-0 dark:from-base-900"
 				{typingUsers}
 				userSuggestions={true}

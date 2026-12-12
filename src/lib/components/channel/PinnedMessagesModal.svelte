@@ -105,6 +105,7 @@
 												className="rounded-xl px-2"
 												{message}
 												{channel}
+												disabled={!channel?.write_access}
 												onPin={async (message) => {
 													pinnedMessages = pinnedMessages.filter((m) => m.id !== message.id);
 													onPin(message.id, !message.is_pinned);

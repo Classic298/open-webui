@@ -354,6 +354,7 @@ class UserIdNameStatusResponse(UserStatus):
     id: str
     name: str
     is_active: bool | None = None
+    archived_at: int | None = None
 
 
 class UserInfoListResponse(BaseModel):
