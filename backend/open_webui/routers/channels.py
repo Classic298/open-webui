@@ -556,6 +556,7 @@ async def get_channel_members_by_id(
     order_by: Optional[str] = None,
     direction: Optional[str] = None,
     page: Optional[int] = 1,
+    archived: Optional[bool] = None,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
@@ -580,6 +581,8 @@ async def get_channel_members_by_id(
     if channel.type == 'dm':
         user_ids = [member.user_id for member in await Channels.get_members_by_channel_id(channel.id, db=db)]
         fetched_users = await Users.get_users_by_user_ids(user_ids, db=db)
+        if archived is not None:
+            fetched_users = [member for member in fetched_users if (member.archived_at is not None) == archived]
         total = len(fetched_users)
 
         return {
@@ -594,7 +597,11 @@ async def get_channel_members_by_id(
 
         if channel.type == 'group':
             filter['channel_id'] = channel.id
+            if archived is not None:
+                filter['archived'] = archived
         else:
+            if archived:
+                return {'users': [], 'total': 0}
             filter['roles'] = ['!pending']
             filter['archived'] = False
             member_user_ids = await get_channel_member_user_ids(channel, db=db)
