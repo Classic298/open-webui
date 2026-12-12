@@ -4718,19 +4718,24 @@ def _match_status(statuses: list[dict], value: str) -> str:
 
 async def _match_assignee(folder, value: str, user) -> str | None:
     from open_webui.utils.access_control.tasks import folder_user_ids
+    from open_webui.utils.auth import is_verified_user
 
     text = value.strip().lower()
     if text in ('', 'none', 'nobody', 'unassigned'):
         return None
     if text in ('me', 'myself'):
+        if not is_verified_user(user):
+            raise ValueError('You cannot be assigned to this task')
         return user.id
     writers = await folder_user_ids(folder, 'write')
     if writers is None:
-        result = await Users.get_users(filter={'query': value.strip(), 'archived': False}, limit=10)
+        result = await Users.get_users(
+            filter={'query': value.strip(), 'archived': False, 'roles': ['user', 'admin']}, limit=10
+        )
         candidates = result['users']
     else:
         candidates = await Users.get_users_by_user_ids(list(writers))
-    matches = [u for u in candidates if not u.archived_at and text in (u.name.lower(), (u.email or '').lower())]
+    matches = [u for u in candidates if is_verified_user(u) and text in (u.name.lower(), (u.email or '').lower())]
     if len(matches) != 1:
         raise ValueError(f'No single person named "{value}" can edit this folder')
     return matches[0].id
