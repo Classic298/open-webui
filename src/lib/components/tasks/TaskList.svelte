@@ -3,7 +3,7 @@
 	import { user } from '$lib/stores';
 	import type { Task, TaskChanges } from '$lib/apis/tasks';
 	import type { CustomStatus } from '$lib/utils/folders';
-	import { isOverdue, taskLabel } from '$lib/utils/tasks';
+	import { archivedPersonLabel, isOverdue, taskLabel } from '$lib/utils/tasks';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import TaskStatus from './TaskStatus.svelte';
@@ -97,6 +97,9 @@
 	on:keydown={keys}
 >
 	{#each groups as group (group.id)}
+		{@const label = archivedPersonLabel(group.label, group.person?.archived_at, (key) =>
+			$i18n.t(key)
+		)}
 		{#if group.label}
 			<!-- The whole header toggles the group, as a heading wrapping its button (the disclosure pattern). -->
 			<h3 class="sticky top-0 z-[1] mt-1.5 first:mt-0">
@@ -105,8 +108,8 @@
 					class="group-header group/header flex h-8 w-full items-center gap-2 rounded-xl pe-3 ps-2 text-start backdrop-blur-md"
 					aria-expanded={!collapsed[group.id]}
 					aria-label={collapsed[group.id]
-						? $i18n.t('Expand {{name}}', { name: group.label })
-						: $i18n.t('Collapse {{name}}', { name: group.label })}
+						? $i18n.t('Expand {{name}}', { name: label })
+						: $i18n.t('Collapse {{name}}', { name: label })}
 					on:click={() => onCollapse(group.id)}
 				>
 					<span
@@ -119,6 +122,11 @@
 					</span>
 					<TaskGroupIcon {group} />
 					<span class="text-xs text-base-700 dark:text-base-200">{group.label}</span>
+					{#if group.person?.archived_at}
+						<span class="shrink-0 text-[0.6875rem] text-base-400 dark:text-base-500"
+							>{$i18n.t('Archived')}</span
+						>
+					{/if}
 					<span class="text-xs text-base-400 tabular-nums dark:text-base-500"
 						>{group.tasks.length}</span
 					>
@@ -127,7 +135,7 @@
 		{/if}
 
 		{#if !collapsed[group.id]}
-			<ul class="py-0.5" aria-label={group.label || $i18n.t('Tasks')}>
+			<ul class="py-0.5" aria-label={label || $i18n.t('Tasks')}>
 				{#each group.tasks as task (task.id)}
 					{@const editable = !!task.write_access}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->

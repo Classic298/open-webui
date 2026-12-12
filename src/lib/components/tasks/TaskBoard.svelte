@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
 	import type { Task, TaskChanges } from '$lib/apis/tasks';
-	import { isOverdue, taskLabel } from '$lib/utils/tasks';
+	import { archivedPersonLabel, isOverdue, taskLabel } from '$lib/utils/tasks';
 	import Plus from '$lib/components/icons/Plus.svelte';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import FolderTags from '$lib/components/chat/Placeholder/FolderTags.svelte';
@@ -76,9 +76,12 @@
 
 	const cellKey = (column: string, row: string | null) => `${column}\u0000${row ?? ''}`;
 	const setsFor = (column: TaskGroup, row: TaskGroup | null) => [column.set, row?.set ?? null];
-	const canDrop = (column: TaskGroup, row: TaskGroup | null) =>
-		setsFor(column, row).some((set) => set);
-	$: draggableBoard = columns.some((column) => canDrop(column, rows?.[0] ?? null));
+	const canDrop = (column: TaskGroup, row: TaskGroup | null) => {
+		if (column.person?.archived_at && dragged?.assignee_id !== column.person.id) return false;
+		if (row?.person?.archived_at && dragged?.assignee_id !== row.person.id) return false;
+		return setsFor(column, row).some((set) => set);
+	};
+	$: draggableBoard = columns.some((column) => column.set) || !!rows?.some((row) => row.set);
 
 	function drop(column: TaskGroup, row: TaskGroup | null) {
 		if (dragged && canDrop(column, row)) onDrop(dragged, setsFor(column, row));
@@ -107,6 +110,8 @@
 		column.tasks.filter((task) => row.tasks.some((item) => item.id === task.id));
 	const rowCount = (row: TaskGroup) =>
 		new Set(columns.flatMap((column) => cellTasks(column, row).map((task) => task.id))).size;
+	$: groupLabel = (group: TaskGroup) =>
+		archivedPersonLabel(group.label, group.person?.archived_at, (key) => $i18n.t(key));
 
 	const toggleColumn = async (id: string, collapse: boolean) => {
 		onCollapseColumn?.(id, collapse);
@@ -132,7 +137,9 @@
 		role={onCollapseColumn ? 'button' : undefined}
 		tabindex={onCollapseColumn ? 0 : undefined}
 		aria-expanded={onCollapseColumn ? true : undefined}
-		aria-label={onCollapseColumn ? $i18n.t('Collapse {{name}}', { name: column.label }) : undefined}
+		aria-label={onCollapseColumn
+			? $i18n.t('Collapse {{name}}', { name: groupLabel(column) })
+			: undefined}
 		data-column-toggle={onCollapseColumn ? column.id : undefined}
 		on:click={() => toggleColumn(column.id, false)}
 		on:keydown={(event) => {
@@ -154,18 +161,24 @@
 		<span class="min-w-0 truncate text-xs text-base-700 dark:text-base-200">
 			{column.label}
 		</span>
+		{#if column.person?.archived_at}
+			<span class="shrink-0 text-[0.6875rem] text-base-400 dark:text-base-500"
+				>{$i18n.t('Archived')}</span
+			>
+		{/if}
 		<span class="text-xs tabular-nums text-base-400 dark:text-base-500">{column.tasks.length}</span>
 	</header>
 {/snippet}
 
 {#snippet strip(column: TaskGroup)}
+	{@const label = groupLabel(column)}
 	<!-- A folded column: its icon, name down the strip, and count. -->
 	<button
 		type="button"
 		class="flex w-full flex-col items-center gap-2 py-3"
 		aria-expanded="false"
-		aria-label={$i18n.t('Expand {{name}}', { name: column.label })}
-		title={column.label}
+		aria-label={$i18n.t('Expand {{name}}', { name: label })}
+		title={label}
 		data-column-toggle={column.id}
 		on:click={() => toggleColumn(column.id, true)}
 	>
@@ -173,6 +186,11 @@
 		<span class="text-xs text-base-700 [writing-mode:vertical-rl] dark:text-base-200"
 			>{column.label}</span
 		>
+		{#if column.person?.archived_at}
+			<span class="text-[0.6875rem] text-base-400 [writing-mode:vertical-rl] dark:text-base-500"
+				>{$i18n.t('Archived')}</span
+			>
+		{/if}
 		<span class="text-xs tabular-nums text-base-400 dark:text-base-500">{column.tasks.length}</span>
 	</button>
 {/snippet}
@@ -311,7 +329,7 @@
 				cellKey(column.id, null)
 					? 'bg-base-100 ring-1 ring-base-200 dark:bg-base-850 dark:ring-base-800'
 					: 'bg-base-50/80 dark:bg-base-850/40'}"
-				aria-label={column.label}
+				aria-label={groupLabel(column)}
 				on:dragover={zone.dragover}
 				on:dragleave={zone.dragleave}
 				on:drop={zone.drop}
@@ -350,7 +368,7 @@
 							? 'w-10'
 							: 'w-72'} {moving === column.id ? 'opacity-40' : ''}"
 						role="group"
-						aria-label={column.label}
+						aria-label={groupLabel(column)}
 						on:dragover={(event) => moveColumn(event, column.id)}
 						on:drop|preventDefault
 					>
@@ -374,8 +392,8 @@
 							class="group/header flex h-8 items-center gap-2 pe-3 text-start"
 							aria-expanded={!collapsed[row.id]}
 							aria-label={collapsed[row.id]
-								? $i18n.t('Expand {{name}}', { name: row.label })
-								: $i18n.t('Collapse {{name}}', { name: row.label })}
+								? $i18n.t('Expand {{name}}', { name: groupLabel(row) })
+								: $i18n.t('Collapse {{name}}', { name: groupLabel(row) })}
 							on:click={() => onCollapse(row.id)}
 						>
 							<span
@@ -388,6 +406,11 @@
 							</span>
 							<TaskGroupIcon group={row} />
 							<span class="text-xs text-base-700 dark:text-base-200">{row.label}</span>
+							{#if row.person?.archived_at}
+								<span class="shrink-0 text-[0.6875rem] text-base-400 dark:text-base-500"
+									>{$i18n.t('Archived')}</span
+								>
+							{/if}
 							<span class="text-xs tabular-nums text-base-400 dark:text-base-500">{count}</span>
 						</button>
 					</h3>
@@ -399,7 +422,7 @@
 								{@const zone = dropzone(column, row)}
 								<div
 									role="group"
-									aria-label={`${column.label} · ${row.label}`}
+									aria-label={`${groupLabel(column)} · ${groupLabel(row)}`}
 									class="shrink-0 space-y-1.5 rounded-2xl p-1.5 transition-colors {isFolded(column)
 										? 'w-10 text-center'
 										: 'w-72'} {over === cellKey(column.id, row.id)

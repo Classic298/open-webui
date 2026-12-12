@@ -4,7 +4,7 @@ import type { FolderTag } from '$lib/utils/tags';
 
 export type TaskPriority = 'urgent' | 'high' | 'medium' | 'low';
 
-export type TaskPerson = { id: string; name: string };
+export type TaskPerson = { id: string; name: string; archived_at?: number | null };
 
 export type Task = {
 	id: string;
@@ -129,8 +129,16 @@ export const getTasks = (token: string, query: TaskQuery = {}) => {
 	return request<TaskPage>(token, `/?${params}`);
 };
 
-export const getTaskAssignees = (token: string, folderId: string, query = '') =>
-	request<TaskPerson[]>(token, `/assignees?${new URLSearchParams({ folder_id: folderId, query })}`);
+export const getTaskAssignees = (
+	token: string,
+	folderId: string,
+	query = '',
+	includeAssigned: boolean = false
+) => {
+	const params = new URLSearchParams({ folder_id: folderId, query });
+	if (includeAssigned) params.set('include_assigned', 'true');
+	return request<TaskPerson[]>(token, `/assignees?${params}`);
+};
 
 // Tasks in a folder and its subfolders; they're deleted with the folder.
 export const countFolderTasks = (token: string, folderId: string) =>

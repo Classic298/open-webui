@@ -12,6 +12,7 @@ import { tagDot } from '$lib/utils/tags';
 import {
 	categoryColor,
 	categoryName,
+	compareTaskPeople,
 	focusOrder,
 	taskStatusDef,
 	taskStatuses
@@ -105,15 +106,13 @@ export function groupTasks(tasks: Task[], by: TaskGrouping, { statuses, showEmpt
 	} else if (by === 'assignee') {
 		const people = new Map<string, TaskPerson>();
 		for (const task of tasks) if (task.assignee) people.set(task.assignee.id, task.assignee);
-		groups = [...people.values()]
-			.sort((a, b) => a.name.localeCompare(b.name))
-			.map((person) => ({
-				id: `assignee:${person.id}`,
-				label: person.name,
-				person,
-				set: { assignee: person },
-				tasks: tasks.filter((task) => task.assignee_id === person.id)
-			}));
+		groups = [...people.values()].sort(compareTaskPeople).map((person) => ({
+			id: `assignee:${person.id}`,
+			label: person.name,
+			person,
+			set: person.archived_at ? null : { assignee: person },
+			tasks: tasks.filter((task) => task.assignee_id === person.id)
+		}));
 		groups.push({
 			id: 'assignee:none',
 			label: t('Unassigned'),

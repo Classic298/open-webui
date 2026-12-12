@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import type { Task } from '$lib/apis/tasks';
+import type { Task, TaskPerson } from '$lib/apis/tasks';
 import { customStatuses, suggestedStatuses, type CustomStatus, type StatusGlyph } from './folders';
 
 // The workflow of a folder without statuses of its own (DEFAULT_TASK_STATUSES in models/tasks.py).
@@ -71,3 +71,14 @@ export const isOverdue = (task: Task) =>
 
 export const formatDue = (date: string) =>
 	dayjs(date).format(dayjs(date).year() === dayjs().year() ? 'MMM D' : 'MMM D, YYYY');
+
+/** Append the localized "(Archived)" tag when archived is set. */
+export const archivedPersonLabel = (
+	name: string,
+	archived: boolean | number | null | undefined,
+	t: (key: string) => string
+) => (archived && name ? `${name} (${t('Archived')})` : name);
+
+/** Sort active assignees before archived ones, then alphabetically by name. */
+export const compareTaskPeople = (a: TaskPerson, b: TaskPerson) =>
+	Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) || a.name.localeCompare(b.name);

@@ -83,7 +83,10 @@ async def task_responses(tasks: list[TaskModel], db: AsyncSession, user=None) ->
         {id: await has_folder_access(user.id, folder, 'write', db) for id, folder in folders.items()} if user else {}
     )
     user_ids = {t.user_id for t in tasks} | {t.assignee_id for t in tasks if t.assignee_id}
-    users = {u.id: {'id': u.id, 'name': u.name} for u in await Users.get_users_by_user_ids(list(user_ids), db=db)}
+    users = {
+        u.id: {'id': u.id, 'name': u.name, 'archived_at': u.archived_at}
+        for u in await Users.get_users_by_user_ids(list(user_ids), db=db)
+    }
     chat_counts = await Tasks.get_chat_counts([t.id for t in tasks], db=db)
     tags = await Tags.get_tags_by_resources('task', [t.id for t in tasks], db=db)
     responses = []
@@ -237,10 +240,11 @@ async def get_tasks(
 async def get_task_assignees(
     folder_id: str,
     query: str = Query(default='', max_length=256),
+    include_assigned: bool = False,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    """Who a task in this folder can be assigned to: everyone who can edit the folder."""
+    """Who a task in this folder can be assigned to, optionally including users already assigned to its tasks."""
     folder = await Folders.get_folder_by_id(folder_id, db=db)
     if folder is None or not await has_folder_access(user.id, folder, 'read', db):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
@@ -257,9 +261,24 @@ async def get_task_assignees(
             for u in users
             if not u.archived_at and (not text or text in u.name.lower() or text in (u.email or '').lower())
         ]
+    if include_assigned:
+        assigned_ids = (
+            await db.scalars(
+                select(Task.assignee_id).where(Task.folder_id == folder_id, Task.assignee_id.is_not(None)).distinct()
+            )
+        ).all()
+        seen_ids = {u.id for u in users}
+        missing_ids = [user_id for user_id in assigned_ids if user_id not in seen_ids]
+        if missing_ids:
+            text = query.strip().lower()
+            users.extend(
+                u
+                for u in await Users.get_users_by_user_ids(missing_ids, db=db)
+                if not text or text in u.name.lower() or text in (u.email or '').lower()
+            )
     return sorted(
-        [{'id': u.id, 'name': u.name} for u in users],
-        key=lambda entry: (entry['id'] != user.id, entry['name'].casefold()),
+        [{'id': u.id, 'name': u.name, 'archived_at': u.archived_at} for u in users],
+        key=lambda entry: (bool(entry['archived_at']), entry['id'] != user.id, entry['name'].casefold()),
     )
 
 

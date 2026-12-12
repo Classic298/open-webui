@@ -22,7 +22,14 @@
 		type CustomStatus,
 		type FolderPriority
 	} from '$lib/utils/folders';
-	import { categoryColor, categoryName, focusOrder, taskStatuses } from '$lib/utils/tasks';
+	import {
+		archivedPersonLabel,
+		categoryColor,
+		categoryName,
+		compareTaskPeople,
+		focusOrder,
+		taskStatuses
+	} from '$lib/utils/tasks';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
@@ -202,10 +209,26 @@
 			getTaskTags(localStorage.token, folder?.id ?? null)
 				.then((tags) => (tagOptions = tags))
 				.catch(() => {});
-			if (folder)
-				getTaskAssignees(localStorage.token, folder.id)
-					.then((people) => (assigneeOptions = people))
+			if (folder) {
+				const folderId = folder.id;
+				getTaskAssignees(localStorage.token, folderId, '', true)
+					.then((people) => {
+						if (folder?.id !== folderId) return;
+						const ids = new Set(people.map((person) => person.id));
+						const selectedMissing = assigneeOptions.filter(
+							(person) => assigneeFilter.includes(person.id) && !ids.has(person.id)
+						);
+						assigneeOptions = selectedMissing.length
+							? [...people, ...selectedMissing].sort(
+									(a, b) =>
+										Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) ||
+										Number(a.id !== $user?.id) - Number(b.id !== $user?.id) ||
+										a.name.localeCompare(b.name)
+								)
+							: people;
+					})
 					.catch(() => {});
+			}
 		}
 		const result = await getTasks(localStorage.token, {
 			folder_id: folder?.id,
@@ -245,7 +268,7 @@
 			const people = new Map(assigneeOptions.map((person) => [person.id, person]));
 			for (const task of result.tasks)
 				if (task.assignee) people.set(task.assignee.id, task.assignee);
-			assigneeOptions = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+			assigneeOptions = [...people.values()].sort(compareTaskPeople);
 		}
 	};
 
@@ -397,6 +420,7 @@
 		dot?: string;
 		avatar?: string;
 		count?: number;
+		archived?: boolean;
 	};
 	let filterOptions: FilterOption[] = [];
 	$: filterOptions = [
@@ -449,7 +473,8 @@
 			value: person.id,
 			label: person.name,
 			checked: assigneeFilter.includes(person.id),
-			avatar: `${WEBUI_API_BASE_URL}/users/${person.id}/profile/image`
+			avatar: `${WEBUI_API_BASE_URL}/users/${person.id}/profile/image`,
+			archived: !!person.archived_at
 		})),
 		...[...knownFolders]
 			.sort(([, a], [, b]) => a.localeCompare(b))
@@ -701,7 +726,9 @@
 			<span class="truncate"
 				>{values.length > 2
 					? $i18n.t('{{count}} selected', { count: values.length })
-					: values.map((item) => item.label).join(', ')}</span
+					: values
+							.map((item) => archivedPersonLabel(item.label, item.archived, (key) => $i18n.t(key)))
+							.join(', ')}</span
 			>
 		</button>
 		<button
@@ -846,9 +873,16 @@
 											><span class="size-2 rounded-full {option.dot}"></span></span
 										>
 									{/if}
-									<span class="min-w-0 flex-1 truncate text-start" title={option.label}
-										>{option.label}</span
+									<span
+										class="min-w-0 flex-1 truncate text-start"
+										title={archivedPersonLabel(option.label, option.archived, (key) =>
+											$i18n.t(key)
+										)}>{option.label}</span
 									>
+									{#if option.archived}<span
+											class="shrink-0 text-[0.6875rem] text-base-400 dark:text-base-500"
+											>{$i18n.t('Archived')}</span
+										>{/if}
 									{#if option.count != null}<span
 											class="shrink-0 text-xs tabular-nums text-base-400">{option.count}</span
 										>{/if}

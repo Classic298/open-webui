@@ -3,6 +3,7 @@
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import { user } from '$lib/stores';
 	import { getTaskAssignees, type TaskPerson } from '$lib/apis/tasks';
+	import { archivedPersonLabel } from '$lib/utils/tasks';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
@@ -41,8 +42,20 @@
 		if ((person?.id ?? null) !== (assignee?.id ?? null)) onChange(person);
 	};
 
-	$: label = assignee?.name ?? $i18n.t('Unassigned');
+	$: name = assignee?.name ?? $i18n.t('Unassigned');
+	$: label = archivedPersonLabel(name, assignee?.archived_at, (key) => $i18n.t(key));
 </script>
+
+{#snippet personName()}
+	{#if labeled}
+		<span class="truncate text-xs">{name}</span>
+		{#if assignee?.archived_at}
+			<span class="shrink-0 text-[0.6875rem] text-base-400 dark:text-base-500"
+				>{$i18n.t('Archived')}</span
+			>
+		{/if}
+	{/if}
+{/snippet}
 
 {#snippet avatar(person: TaskPerson | null)}
 	{#if person}
@@ -60,9 +73,9 @@
 {/snippet}
 
 {#if disabled}
-	<span class="flex shrink-0 items-center gap-1.5" title={label}>
+	<span class="flex min-w-0 shrink-0 items-center gap-1.5" title={label}>
 		<span class="flex size-5 items-center justify-center">{@render avatar(assignee)}</span>
-		{#if labeled}<span class="truncate text-xs">{label}</span>{/if}
+		{@render personName()}
 	</span>
 {:else}
 	<Dropdown bind:show align="start" onOpenChange={() => (query = '')}>
@@ -75,7 +88,7 @@
 			title={labeled ? undefined : label}
 		>
 			{@render avatar(assignee)}
-			{#if labeled}<span class="truncate">{label}</span>{/if}
+			{@render personName()}
 		</button>
 		<DropdownMenu slot="content" className="w-56">
 			<div class="flex h-[1.6875rem] items-center gap-2 px-2">
