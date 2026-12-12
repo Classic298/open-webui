@@ -343,6 +343,7 @@ class UserInfoResponse(UserStatus):
     timezone: str | None = None
     groups: list | None = []
     is_active: bool = False
+    archived_at: int | None = None
 
 
 class UserIdNameResponse(BaseModel):
@@ -759,7 +760,9 @@ class UsersTable:
             current_timestamp = int(time.time())
             today_midnight_timestamp = current_timestamp - (current_timestamp % 86400)
             result = await session.execute(
-                select(func.count()).select_from(User).where(User.last_active_at > today_midnight_timestamp)
+                select(func.count())
+                .select_from(User)
+                .where(User.archived_at.is_(None), User.last_active_at > today_midnight_timestamp)
             )
             return result.scalar()
 
@@ -981,21 +984,25 @@ class UsersTable:
             # Consider user active if last_active_at within the last 3 minutes
             three_minutes_ago = int(time.time()) - 180
             result = await session.execute(
-                select(func.count()).select_from(User).where(User.last_active_at >= three_minutes_ago)
+                select(func.count())
+                .select_from(User)
+                .where(User.archived_at.is_(None), User.last_active_at >= three_minutes_ago)
             )
             return result.scalar()
 
     @staticmethod
     def is_active(user: UserModel) -> bool:
         """Compute active status from an already-loaded UserModel (no DB hit)."""
-        if user.last_active_at:
+        if not user.archived_at and user.last_active_at:
             three_minutes_ago = int(time.time()) - 180
             return user.last_active_at >= three_minutes_ago
         return False
 
     async def is_user_active(self, user_id: str, db: AsyncSession | None = None) -> bool:
         async with get_async_db_context(db) as session:
-            last_active_at = await session.scalar(select(User.last_active_at).where(User.id == user_id))
+            last_active_at = await session.scalar(
+                select(User.last_active_at).where(User.id == user_id, User.archived_at.is_(None))
+            )
             if last_active_at:
                 # Consider user active if last_active_at within the last 3 minutes
                 three_minutes_ago = int(time.time()) - 180
