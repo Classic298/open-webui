@@ -10,6 +10,7 @@ import mcp_types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.message import SessionMessage
 from open_webui.models.auth_sessions import AuthSessions
+from open_webui.utils.auth import get_verified_user_by_id
 from open_webui.utils.tether import CHUNK, MAX_MESSAGE, RelayClient, RelayInterrupted, hub
 
 
@@ -38,7 +39,13 @@ class Target:
             raise RelayInterrupted('MCP configuration changed; reconnect before making another call')
         self.revision = revision
         row = await AuthSessions.get(presence['session'])
-        if not row or row.user_id != self.user_id or row.refresh_token_id is None or row.expires_at <= time.time():
+        if (
+            not row
+            or row.user_id != self.user_id
+            or row.refresh_token_id is None
+            or row.expires_at <= time.time()
+            or not await get_verified_user_by_id(self.user_id)
+        ):
             raise RelayInterrupted('MCP sign-in expired')
         if self.connection is not None and self.connection != presence['connection']:
             raise RelayInterrupted('MCP connection changed; reconnect before making another call')

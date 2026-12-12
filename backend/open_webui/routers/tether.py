@@ -129,6 +129,9 @@ async def connect(ws: WebSocket):
             elif message.get('text') is not None:
                 update = json.loads(message['text'])
                 if update.get('type') == 'services':
+                    current = await get_verified_user_by_token(token, getattr(ws.app.state, 'redis', None))
+                    if not current or current.id != user.id:
+                        raise ValueError('Tether session is no longer available')
                     services = get_services(update.get('services'))
                     connections = get_connections(update.get('connections'))
                     name = update.get('name', presence['name'])

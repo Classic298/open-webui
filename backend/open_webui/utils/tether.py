@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from open_webui.env import REDIS_KEY_PREFIX, UVICORN_WORKERS
 from open_webui.models.auth_sessions import AuthSessions
 from open_webui.models.config import Config
+from open_webui.utils.auth import get_verified_user_by_id
 
 CHUNK = 65536
 # ~40 MB/s per stream at 100 ms round trip. Buffers fill only while a reader falls behind.
@@ -441,14 +442,23 @@ class Hub:
         else:
             records = [connection.presence for connection in self.connections.values()]
         # SCAN may return a key more than once while connections are changing.
-        return list({record['connection_id']: record for record in records if record['user'] == user_id}.values())
+        presences = list({record['connection_id']: record for record in records if record['user'] == user_id}.values())
+        if not presences or not await get_verified_user_by_id(user_id):
+            return []
+        return presences
 
     async def open(self, user_id, connection_id, service):
         presence = await self.presence(user_id, connection_id)
         if not presence or presence['user'] != user_id or presence['connection_id'] != connection_id:
             raise HTTPException(503, 'Tether is offline.')
         row = await AuthSessions.get(presence['session'])
-        if not row or row.user_id != user_id or row.refresh_token_id is None or row.expires_at <= time.time():
+        if (
+            not row
+            or row.user_id != user_id
+            or row.refresh_token_id is None
+            or row.expires_at <= time.time()
+            or not await get_verified_user_by_id(user_id)
+        ):
             raise HTTPException(403, 'Tether session is no longer available.')
         if service not in presence.get('services', []):
             raise HTTPException(503, 'Tether service is unavailable.')
@@ -462,12 +472,14 @@ class Hub:
 
     async def wait_for_presence(self, user_id, connection_id, service, previous, timeout=20):
         """Wait for a reconnected Tether, not the socket that just dropped, to offer `service` again."""
+        if not await get_verified_user_by_id(user_id):
+            return False
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with suppress(Exception):
                 presence = await self.presence(user_id, connection_id)
                 if presence and presence['connection'] != previous and service in presence.get('services', []):
-                    return True
+                    return await get_verified_user_by_id(user_id) is not None
             await asyncio.sleep(1)
         return False
 
@@ -512,20 +524,13 @@ hub = Hub()
 
 async def notify(user_id, notification_id, title, body, path):
     """Deliver only to authenticated background clients that opted into notifications."""
-    from open_webui.models.users import Users
-
     if not user_id:
         return
     presences = [p for p in await hub.presences(user_id) if p.get('notifications')]
     if not presences:
         return
-    user = await Users.get_user_by_id(user_id)
-    if (
-        not user
-        or user.role == 'pending'
-        or not user.settings
-        or not (user.settings.ui or {}).get('notificationEnabled', False)
-    ):
+    user = await get_verified_user_by_id(user_id)
+    if not user or not user.settings or not (user.settings.ui or {}).get('notificationEnabled', False):
         return
     payload = json.dumps(
         {
