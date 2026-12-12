@@ -1266,7 +1266,7 @@ class SocketSessionEventSink:
 
         from open_webui.socket.main import disconnect_user_sessions
 
-        await disconnect_user_sessions(str(subject['id']))
+        await disconnect_user_sessions(str(subject['id']), refresh_access=True)
 
 
 async def dispatch_event_functions(request: Request, event: Event, extra_function_ids: list[str] | None = None) -> None:
