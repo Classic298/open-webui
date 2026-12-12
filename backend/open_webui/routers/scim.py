@@ -817,9 +817,6 @@ async def patch_user(
                 if not isinstance(value, bool):
                     return scim_error(400, 'active must be a boolean', 'invalidValue')
                 active = value
-                # As in update_user: active brings a user SCIM deactivated before archiving back as a user.
-                if value and user.role == 'pending':
-                    update_data['role'] = 'user'
             elif path in fields:
                 if not isinstance(value, str):
                     return scim_error(400, f'{path} must be a string', 'invalidValue')
@@ -833,6 +830,10 @@ async def patch_user(
                 update_data['scim'] = scim
             else:
                 return scim_error(400, f'Unsupported PATCH path: {path}', 'invalidPath')
+
+    # As in update_user: active brings a user SCIM deactivated before archiving back as a user.
+    if active and user.role == 'pending':
+        update_data['role'] = 'user'
 
     # Validate all operations before persisting once, and leave identical writes unchanged.
     update_data = {key: value for key, value in update_data.items() if value != getattr(user, key)}
