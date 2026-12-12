@@ -60,7 +60,7 @@ from open_webui.utils.apps import (
     has_app_access,
     send_app_mention,
 )
-from open_webui.utils.auth import get_admin_user, get_verified_user, get_verified_user_by_id
+from open_webui.utils.auth import get_admin_user, get_verified_user, get_verified_user_by_id, is_verified_user
 from open_webui.utils.channels import extract_mentions, replace_mentions
 from open_webui.utils.files import FILE_CONTENT_URL_PATTERN, get_image_base64_from_file_id
 from open_webui.utils.models import (
@@ -301,6 +301,9 @@ async def get_dm_channel_by_user_id(
             await Channels.update_member_active_status(existing_channel.id, user.id, True, db=db)
             return ChannelModel(**existing_channel.model_dump())
 
+        if user_id != user.id and not is_verified_user(await Users.get_user_by_id(user_id, db=db)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.USER_NOT_FOUND)
+
         channel = await Channels.insert_new_channel(
             CreateChannelForm(
                 type='dm',
@@ -324,6 +327,8 @@ async def get_dm_channel_by_user_id(
             return ChannelModel(**channel.model_dump())
         else:
             raise Exception('Error creating channel')
+    except HTTPException:
+        raise
     except Exception as e:
         log.exception(e)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT())
@@ -380,6 +385,12 @@ async def create_new_channel(
                 )
                 return ChannelModel(**existing_channel.model_dump())
 
+            user_ids = set(form_data.user_ids) - {user.id}
+            if user_ids:
+                users = await Users.get_users_by_user_ids(list(user_ids), db=db)
+                if len(users) != len(user_ids) or not all(is_verified_user(u) for u in users):
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.USER_NOT_FOUND)
+
         channel = await Channels.insert_new_channel(form_data, user.id, db=db)
 
         if channel:
@@ -402,6 +413,8 @@ async def create_new_channel(
             return ChannelModel(**channel.model_dump())
         else:
             raise Exception('Error creating channel')
+    except HTTPException:
+        raise
     except Exception as e:
         log.exception(e)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT())
@@ -715,8 +728,10 @@ async def add_members_by_id(
         memberships = await Channels.add_members_to_channel(
             channel.id, user.id, form_data.user_ids, form_data.group_ids, db=db
         )
+        if not memberships:
+            return memberships
+        participant_ids = [member.user_id for member in memberships]
         if channel.type in ['group', 'dm']:
-            participant_ids = [member.user_id for member in memberships]
             await emit_to_users(
                 'events:channel',
                 {'data': {'type': 'channel:created'}},
@@ -729,7 +744,7 @@ async def add_members_by_id(
             EVENTS.CHANNEL_MEMBER_ADDED,
             actor=user,
             subject_id=channel.id,
-            data={'user_ids': form_data.user_ids, 'group_ids': form_data.group_ids},
+            data={'user_ids': participant_ids, 'group_ids': form_data.group_ids},
         )
         return memberships
     except Exception as e:
