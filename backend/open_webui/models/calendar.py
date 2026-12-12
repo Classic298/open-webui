@@ -414,8 +414,19 @@ class CalendarTable:
         instance cannot claim the same calendar. On PostgreSQL, uses
         FOR UPDATE SKIP LOCKED.
         """
+        from open_webui.utils.auth import VERIFIED_USER_ROLES
+
         async with get_async_db_context(db) as db:
-            stmt = select(Calendar).where(Calendar.data[('source', 'url')].as_string().isnot(None))
+            stmt = select(Calendar).where(
+                Calendar.data[('source', 'url')].as_string().isnot(None),
+                select(User.id)
+                .where(
+                    User.id == Calendar.user_id,
+                    User.archived_at.is_(None),
+                    User.role.in_(VERIFIED_USER_ROLES),
+                )
+                .exists(),
+            )
             if db.bind.dialect.name == 'postgresql':
                 stmt = stmt.with_for_update(skip_locked=True)
             result = await db.execute(stmt)
@@ -856,6 +867,7 @@ class CalendarEventTable:
         after an "At time of event" reminder (alert_minutes=0) is due.
         """
         from open_webui.models.users import User as UserRow
+        from open_webui.utils.auth import VERIFIED_USER_ROLES
 
         async with get_async_db_context(db) as db:
             await db.execute(
@@ -866,8 +878,13 @@ class CalendarEventTable:
             await db.commit()
             result = await db.execute(
                 select(CalendarEvent, UserRow.timezone)
-                .outerjoin(UserRow, UserRow.id == CalendarEvent.user_id)
-                .filter(CalendarEvent.alert_at <= now_ns, CalendarEvent.is_cancelled == False)
+                .join(UserRow, UserRow.id == CalendarEvent.user_id)
+                .filter(
+                    CalendarEvent.alert_at <= now_ns,
+                    CalendarEvent.is_cancelled == False,
+                    UserRow.archived_at.is_(None),
+                    UserRow.role.in_(VERIFIED_USER_ROLES),
+                )
             )
             return [(CalendarEventModel.model_validate(event), tz) for event, tz in result.all()]
 

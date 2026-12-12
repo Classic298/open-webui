@@ -21,7 +21,7 @@ from open_webui.models.automations import (
     Automations,
     hide_webhook_token,
 )
-from open_webui.models.users import UserResponse, Users
+from open_webui.models.users import UserModel, UserResponse, Users
 from open_webui.models.access_grants import AccessGrantResponse, AccessGrants, has_public_write_access_grant
 from open_webui.models.channels import Channels
 from open_webui.models.config import Config
@@ -30,7 +30,7 @@ from open_webui.models.groups import Groups
 from open_webui.utils.access_control.automations import can_manage_automation, has_automation_access
 from open_webui.utils.access_control.folders import has_folder_write_access
 from open_webui.utils.access_control import has_permission, validate_access_grants
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import get_admin_user, get_verified_user, is_verified_user
 from open_webui.utils.agents.discovery import get_models as get_agent_models
 from open_webui.utils.automations import (
     execute_automation,
@@ -76,6 +76,8 @@ async def check_automations_permission(request, user):
 
 
 async def can_use_automation_webhooks(user) -> bool:
+    if not is_verified_user(user):
+        return False
     config = await Config.get_many('automations.enable', 'automations.webhooks.enable', 'user.permissions')
     if not config.get('automations.enable') or not config.get('automations.webhooks.enable'):
         return False
@@ -131,6 +133,18 @@ async def get_accessible_automation(id: str, user, permission: str, db: AsyncSes
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
     return automation
+
+
+async def check_automation_owner(automation: AutomationModel, user: UserModel, db: AsyncSession) -> None:
+    """Require the automation's owner to be active and verified."""
+    if automation.user_id == user.id:
+        return
+    owner = await Users.get_user_by_id(automation.user_id, db=db)
+    if not is_verified_user(owner):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
+        )
 
 
 async def get_owner_timezone(automation, user) -> Optional[str]:
@@ -443,6 +457,8 @@ async def update_automation_by_id(
     else:
         # Runs use the owner's account, so others only change when it runs: the name,
         # the schedules and whether it's on. Everything else stays as the owner set it.
+        if form_data.is_active and not automation.is_active:
+            await check_automation_owner(automation, user, db)
         schedules = [t for t in form_data.data.triggers if t.type == 'schedule']
         form_data = AutomationForm(
             name=form_data.name,
@@ -495,6 +511,8 @@ async def toggle_automation_by_id(
 ):
     await check_automations_permission(request, user)
     automation = await get_accessible_automation(id, user, 'write', db)
+    if not automation.is_active:
+        await check_automation_owner(automation, user, db)
     toggled = await Automations.toggle(
         id, await schedule_next_run(automation.data, tz=await get_owner_timezone(automation, user)), db=db
     )
@@ -537,6 +555,7 @@ async def run_automation_by_id(
 ):
     await check_automations_permission(request, user)
     automation = await get_accessible_automation(id, user, 'write', db)
+    await check_automation_owner(automation, user, db)
     variables = form_data.variables if form_data else None
     # Variables are written into the owner's prompt, so only the owner fills them in.
     if variables and automation.user_id != user.id:

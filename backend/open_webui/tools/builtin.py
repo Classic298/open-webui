@@ -4388,6 +4388,7 @@ async def manage_automation(
         from open_webui.models.users import Users
         from open_webui.routers.automations import check_automation_expiry, check_automation_limits
         from open_webui.utils.access_control.automations import has_automation_access
+        from open_webui.utils.auth import is_verified_user
         from open_webui.utils.timers import parse_timer_at
         from open_webui.utils.automations import (
             execute_automation_code,
@@ -4400,7 +4401,7 @@ async def manage_automation(
 
         user_id = __user__.get('id')
         user = await Users.get_user_by_id(user_id)
-        if not user:
+        if not is_verified_user(user):
             return JSONCodec.dumps({'error': 'User not found'})
         metadata = __metadata__ or {}
         automation = AutomationFields.model_validate(automation or {})
@@ -4541,6 +4542,8 @@ async def manage_automation(
         if automation.is_active is not None and automation.is_active != updated.is_active:
             # Pausing keeps the owner's schedule timezone.
             owner = user if updated.user_id == user_id else await Users.get_user_by_id(updated.user_id)
+            if automation.is_active and not is_verified_user(owner):
+                return JSONCodec.dumps({'error': 'Access denied'})
             updated = await Automations.toggle(
                 id, await schedule_next_run(updated.data, tz=owner.timezone if owner else None)
             )

@@ -522,12 +522,21 @@ class AutomationTable:
         double-claimed. On PostgreSQL, uses FOR UPDATE SKIP LOCKED
         for zero-contention distributed work claiming.
         """
+        from open_webui.utils.auth import VERIFIED_USER_ROLES
+
         async with get_async_db_context(db) as db:
             stmt = (
                 select(Automation)
                 .where(
                     Automation.is_active == True,
                     Automation.next_run_at <= now_ns,
+                    select(User.id)
+                    .where(
+                        User.id == Automation.user_id,
+                        User.archived_at.is_(None),
+                        User.role.in_(VERIFIED_USER_ROLES),
+                    )
+                    .exists(),
                 )
                 .order_by(Automation.next_run_at)
                 .limit(limit)
@@ -547,8 +556,6 @@ class AutomationTable:
             user_ids = list({row.user_id for row in rows})
             timezone_by_user_id: dict[str, Optional[str]] = {}
             if user_ids:
-                from open_webui.models.users import User
-
                 tz_result = await db.execute(select(User.id, User.timezone).where(User.id.in_(user_ids)))
                 timezone_by_user_id = {uid: tz for uid, tz in tz_result.all()}
 

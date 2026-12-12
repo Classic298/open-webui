@@ -60,7 +60,7 @@ from open_webui.utils.apps import (
     has_app_access,
     send_app_mention,
 )
-from open_webui.utils.auth import get_admin_user, get_verified_user, get_verified_user_by_id
+from open_webui.utils.auth import get_admin_user, get_verified_user, get_verified_user_by_id, is_verified_user
 from open_webui.utils.channels import extract_mentions, replace_mentions
 from open_webui.utils.files import FILE_CONTENT_URL_PATTERN, get_image_base64_from_file_id
 from open_webui.utils.models import (
@@ -1134,6 +1134,8 @@ async def send_notification(request, channel, message, active_user_ids, db=None)
     url = f'{webui_url}/channels/{channel.id}'
 
     for u in users:
+        if not is_verified_user(u):
+            continue
         member = members.get(u.id)
         if member and member.is_channel_muted and u.id not in mentioned_user_ids:
             continue
@@ -1193,7 +1195,7 @@ async def app_channel_reply_handler(channel_id, message_id, user_id):
                 app = await get_app_by_id(app_id, require_active=True, db=db)
                 app_name = app.name
                 user = await Users.get_user_by_id(user_id, db=db)
-                if not user:
+                if not is_verified_user(user):
                     continue
                 await send_app_mention(
                     app,
