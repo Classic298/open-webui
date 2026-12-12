@@ -1038,6 +1038,9 @@ async def rotate_user_api_key_by_id(
     if target_user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.USER_NOT_FOUND)
 
+    if target_user.archived_at:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACTION_PROHIBITED)
+
     first_user = await Users.get_first_user(db=db)
     if first_user and first_user.id == user_id and session_user.id != user_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACTION_PROHIBITED)
