@@ -13,6 +13,7 @@ from open_webui.models.folders import Folder, FolderModel, Folders
 from open_webui.models.memories import Memories
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.folders import has_folder_access
+from open_webui.utils.auth import get_verified_user_by_id
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.misc import get_content_from_message, get_last_user_message_item
@@ -513,6 +514,10 @@ async def review_memory_after_turn(
     if user_turns == 0 or user_turns % interval != 0:
         return
 
+    user = await get_verified_user_by_id(user.id)
+    if not user:
+        return
+
     # features is client-supplied; re-check the permission the memory routes enforce.
     if user.role != 'admin' and not await has_permission(user.id, 'features.memories', config.get('user.permissions')):
         return
@@ -590,6 +595,9 @@ async def _review_memory(
         transcript='\n\n'.join(transcript_lines),
     )
     if operations:
+        user = await get_verified_user_by_id(user.id)
+        if not user:
+            return
         from open_webui.routers.memories import UpdateMemoriesForm, update_memories
 
         await update_memories(request, UpdateMemoriesForm(operations=operations, source='background_review'), user)
