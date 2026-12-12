@@ -412,6 +412,8 @@ async def create_new_note(
             data={'title': note.title, 'folder_id': note.folder_id},
         )
         return note
+    except HTTPException:
+        raise
     except Exception as e:
         log.exception(e)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT())

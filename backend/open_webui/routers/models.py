@@ -688,6 +688,9 @@ async def import_models(
                             new_model.access_grants,
                             resource_type='model',
                         )
+                        new_model.access_grants = await AccessGrants.strip_archived_user_access_grants(
+                            new_model.access_grants, db=db
+                        )
                         imported_model = new_model
 
                     await _check_model_controls(imported_model, existing_model, user, request)
@@ -794,6 +797,8 @@ async def sync_models(
         if previous and 'background_image_url' not in model.meta.model_fields_set:
             model.meta.background_image_url = previous.meta.background_image_url
         await _verify_images(model.meta, user, db, previous.meta if previous else None)
+        if not previous:
+            model.access_grants = await AccessGrants.strip_archived_user_access_grants(model.access_grants, db=db)
     models = await Models.sync_models(user.id, form_data.models, db=db)
     await publish_event(
         request,
@@ -1300,31 +1305,13 @@ async def update_model_access_by_id(
 ):
     model = await Models.get_model_by_id(form_data.id, db=db)
 
-    # Non-preset models (e.g. direct Ollama/OpenAI models) may not have a DB
-    # entry yet. Create a minimal one so access grants can be stored.
     if not model:
         if user.role != 'admin':
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
             )
-        model = await Models.insert_new_model(
-            ModelForm(
-                id=form_data.id,
-                name=form_data.name or form_data.id,
-                meta=ModelMeta(),
-                params=ModelParams(),
-            ),
-            user.id,
-            db=db,
-        )
-        if not model:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=ERROR_MESSAGES.DEFAULT('Error creating model entry'),
-            )
-
-    if (
+    elif (
         model.user_id != user.id
         and not await AccessGrants.has_access(
             user_id=user.id,
@@ -1348,11 +1335,31 @@ async def update_model_access_by_id(
         resource_type='model',
     )
 
-    await AccessGrants.set_access_grants('model', form_data.id, form_data.access_grants, db=db)
+    # Non-preset models (e.g. direct Ollama/OpenAI models) may not have a DB
+    # entry yet. Create a minimal one so access grants can be stored.
+    if not model:
+        model = await Models.insert_new_model(
+            ModelForm(
+                id=form_data.id,
+                name=form_data.name or form_data.id,
+                meta=ModelMeta(),
+                params=ModelParams(),
+                access_grants=form_data.access_grants,
+            ),
+            user.id,
+            db=db,
+        )
+        if not model:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ERROR_MESSAGES.DEFAULT('Error creating model entry'),
+            )
+    else:
+        await AccessGrants.set_access_grants('model', form_data.id, form_data.access_grants, db=db)
 
-    await Models.update_model_updated_at_by_id(form_data.id, db=db)
+        await Models.update_model_updated_at_by_id(form_data.id, db=db)
 
-    model = await Models.get_model_by_id(form_data.id, db=db)
+        model = await Models.get_model_by_id(form_data.id, db=db)
     await publish_event(
         request,
         EVENTS.MODEL_ACCESS_UPDATED,

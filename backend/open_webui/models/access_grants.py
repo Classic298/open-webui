@@ -3,6 +3,7 @@ import time
 import uuid
 from typing import Optional
 
+from fastapi import HTTPException
 from open_webui.internal.db import Base, get_async_db_context
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import BigInteger, Column, Text, UniqueConstraint, and_, delete, false, or_, select
@@ -336,6 +337,50 @@ def grants_to_access_control(grants: list) -> Optional[dict]:
 
 
 class AccessGrantsTable:
+    async def _get_archived_user_ids(self, db: AsyncSession, user_ids: set[str]) -> set[str]:
+        if not user_ids:
+            return set()
+        from open_webui.models.users import User
+
+        return set(await db.scalars(select(User.id).where(User.id.in_(user_ids), User.archived_at.isnot(None))))
+
+    async def strip_archived_user_access_grants(
+        self, access_grants: list | None, db: AsyncSession | None = None
+    ) -> list:
+        if not access_grants:
+            return []
+        entries = [
+            (
+                grant,
+                grant.get('principal_type') if isinstance(grant, dict) else getattr(grant, 'principal_type', None),
+                grant.get('principal_id') if isinstance(grant, dict) else getattr(grant, 'principal_id', None),
+            )
+            for grant in access_grants
+        ]
+        user_ids = {
+            principal_id
+            for _, principal_type, principal_id in entries
+            if principal_type == PRINCIPAL_TYPE_USER
+            and isinstance(principal_id, str)
+            and principal_id
+            and principal_id != WILDCARD_PRINCIPAL_ID
+        }
+        if not user_ids:
+            return list(access_grants)
+        async with get_async_db_context(db) as db:
+            archived_user_ids = await self._get_archived_user_ids(db, user_ids)
+        if not archived_user_ids:
+            return list(access_grants)
+        return [
+            grant
+            for grant, principal_type, principal_id in entries
+            if not (
+                principal_type == PRINCIPAL_TYPE_USER
+                and isinstance(principal_id, str)
+                and principal_id in archived_user_ids
+            )
+        ]
+
     async def grant_access(
         self,
         resource_type: str,
@@ -360,6 +405,10 @@ class AccessGrantsTable:
             existing = result.scalars().first()
             if existing:
                 return AccessGrantModel.model_validate(existing)
+
+            if principal_type == PRINCIPAL_TYPE_USER and principal_id != WILDCARD_PRINCIPAL_ID:
+                if await self._get_archived_user_ids(db, {principal_id}):
+                    raise HTTPException(400, 'Cannot grant access to archived users')
 
             grant = AccessGrant(
                 id=str(uuid.uuid4()),
@@ -425,32 +474,8 @@ class AccessGrantsTable:
         Replace all grants for a resource from an access_control JSON dict.
         This is the primary bridge for backward compat with the frontend.
         """
-        async with get_async_db_context(db) as db:
-            # Delete all existing grants for this resource
-            await db.execute(
-                delete(AccessGrant).filter_by(
-                    resource_type=resource_type,
-                    resource_id=resource_id,
-                )
-            )
-
-            # Convert JSON to grant dicts
-            grant_dicts = access_control_to_grants(resource_type, resource_id, access_control)
-
-            # Insert new grants
-            results = []
-            for grant_dict in grant_dicts:
-                grant = AccessGrant(
-                    id=str(uuid.uuid4()),
-                    **grant_dict,
-                    created_at=int(time.time()),
-                )
-                db.add(grant)
-                results.append(grant)
-
-            await db.commit()
-
-            return [AccessGrantModel.model_validate(g) for g in results]
+        grant_dicts = access_control_to_grants(resource_type, resource_id, access_control)
+        return await self.set_access_grants(resource_type, resource_id, grant_dicts, db=db)
 
     async def set_access_grants(
         self,
@@ -469,14 +494,40 @@ class AccessGrantsTable:
 
     async def replace_access_grants(self, db, resource_type, resource_id, access_grants):
         """Replace grants in the caller's transaction without committing."""
+        normalized_grants = normalize_access_grants(access_grants)
+        user_ids = {
+            grant['principal_id']
+            for grant in normalized_grants
+            if grant['principal_type'] == PRINCIPAL_TYPE_USER and grant['principal_id'] != WILDCARD_PRINCIPAL_ID
+        }
+        archived_user_ids = await self._get_archived_user_ids(db, user_ids)
+        if archived_user_ids:
+            existing = set(
+                (
+                    await db.execute(
+                        select(AccessGrant.principal_id, AccessGrant.permission).where(
+                            AccessGrant.resource_type == resource_type,
+                            AccessGrant.resource_id == resource_id,
+                            AccessGrant.principal_type == PRINCIPAL_TYPE_USER,
+                            AccessGrant.principal_id.in_(archived_user_ids),
+                        )
+                    )
+                ).all()
+            )
+            requested = {
+                (grant['principal_id'], grant['permission'])
+                for grant in normalized_grants
+                if grant['principal_type'] == PRINCIPAL_TYPE_USER and grant['principal_id'] in archived_user_ids
+            }
+            if requested - existing:
+                raise HTTPException(400, 'Cannot grant access to archived users')
+
         await db.execute(
             delete(AccessGrant).filter_by(
                 resource_type=resource_type,
                 resource_id=resource_id,
             )
         )
-
-        normalized_grants = normalize_access_grants(access_grants)
 
         results = []
         for grant_dict in normalized_grants:

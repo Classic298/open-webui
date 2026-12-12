@@ -131,6 +131,9 @@ async def create_new_app(
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='App slug is already registered') from None
+    except Exception:
+        await db.rollback()
+        raise
     return get_app_response(app)
 
 

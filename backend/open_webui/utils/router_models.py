@@ -185,7 +185,9 @@ async def heal_router_models(models: list[dict], config: dict) -> list[dict]:
                 return legacy.get('router.models') or []  # No admin to own the rows yet; retry on a later load.
             for router_model in pending:
                 await get_or_create_model(router_model, owner.id)
-                grants = router_model['meta'].pop('access_grants') or []
+                grants = await AccessGrants.strip_archived_user_access_grants(
+                    router_model['meta'].pop('access_grants') or []
+                )
                 await AccessGrants.set_access_grants('model', router_model['id'], grants)
             if not enabled:
                 for router_model in migrated:

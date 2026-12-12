@@ -402,6 +402,8 @@ async def create_new_channel(
             return ChannelModel(**channel.model_dump())
         else:
             raise Exception('Error creating channel')
+    except HTTPException:
+        raise
     except Exception as e:
         log.exception(e)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT())

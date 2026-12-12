@@ -9,6 +9,7 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
+from fastapi import HTTPException
 from open_webui.models.notifications import emit_changes
 from open_webui.models.comments import delete_resource_comments
 from open_webui.internal.db import Base, JSONField, get_async_db_context
@@ -148,14 +149,13 @@ class PromptsTable:
                     updated_at=now,
                 )
                 session.add(record)
-                await session.commit()
-
-                await AccessGrants.set_access_grants(
+                await AccessGrants.replace_access_grants(
+                    session,
                     'prompt',
                     prompt_id,
                     form_data.access_grants,
-                    db=session,
                 )  # persist sharing rules
+                await session.commit()
 
                 if not record:  # shouldn't happen, but guard anyway
                     return None
@@ -187,7 +187,11 @@ class PromptsTable:
                     await session.commit()
 
                 return await self._to_prompt_model(record, db=session)
+            except HTTPException:
+                await session.rollback()
+                raise
             except Exception as e:
+                await session.rollback()
                 log.exception('Error creating prompt: %s', e)
                 return None
 

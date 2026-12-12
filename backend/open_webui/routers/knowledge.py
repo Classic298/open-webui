@@ -1037,19 +1037,22 @@ async def create_external_knowledge_source(
     connections.append(connection)
     await _set_external_connections(connections)
 
-    knowledge = await Knowledges.insert_new_knowledge(
-        user.id,
-        KnowledgeForm(
-            name=form_data.name.strip(),
-            description=form_data.description,
-            access_grants=form_data.access_grants,
-        ),
-        db=db,
-    )
-    if not knowledge:
+    try:
+        knowledge = await Knowledges.insert_new_knowledge(
+            user.id,
+            KnowledgeForm(
+                name=form_data.name.strip(),
+                description=form_data.description,
+                access_grants=form_data.access_grants,
+            ),
+            db=db,
+        )
+        if not knowledge:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.FILE_EXISTS)
+    except Exception:
         connections = [item for item in await _get_external_connections() if item.get('id') != connection.get('id')]
         await _set_external_connections(connections)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.FILE_EXISTS)
+        raise
 
     meta = _get_external_knowledge_meta(connection, source)
     knowledge = await Knowledges.update_knowledge_meta_by_id(knowledge.id, meta, db=db)

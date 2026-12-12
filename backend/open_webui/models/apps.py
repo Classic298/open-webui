@@ -292,10 +292,14 @@ class AppsTable:
         db: AsyncSession | None = None,
     ) -> AppModel | None:
         async with get_async_db_context(db) as db:
-            await db.execute(update(App).where(App.id == id).values(**data))
-            if access_grants is not None:
-                await AccessGrants.replace_access_grants(db, 'app', id, access_grants)
-            await db.commit()
+            try:
+                await db.execute(update(App).where(App.id == id).values(**data))
+                if access_grants is not None:
+                    await AccessGrants.replace_access_grants(db, 'app', id, access_grants)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
             return await self.get_app_by_id(id, db=db)
 
     async def uninstall_app_by_id(self, id: str, db: AsyncSession | None = None) -> AppModel | None:

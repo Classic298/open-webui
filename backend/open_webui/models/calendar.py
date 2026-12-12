@@ -354,10 +354,14 @@ class CalendarTable:
                 created_at=now,
                 updated_at=now,
             )
-            db.add(cal)
-            await db.commit()
-            if form_data.access_grants is not None:
-                await AccessGrants.set_access_grants('calendar', cal.id, form_data.access_grants, db=db)
+            try:
+                db.add(cal)
+                if form_data.access_grants is not None:
+                    await AccessGrants.replace_access_grants(db, 'calendar', cal.id, form_data.access_grants)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
             return await self._to_calendar_model(cal, db=db)
 
     async def update_calendar_by_id(

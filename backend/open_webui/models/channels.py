@@ -376,9 +376,13 @@ class ChannelTable:
                 )
 
                 db.add_all(memberships)
-            db.add(new_channel)
-            await db.commit()
-            await AccessGrants.set_access_grants('channel', new_channel.id, form_data.access_grants, db=db)
+            try:
+                db.add(new_channel)
+                await AccessGrants.replace_access_grants(db, 'channel', new_channel.id, form_data.access_grants)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
             return await self._to_channel_model(new_channel, db=db)
 
     async def get_channels(self, db: Optional[AsyncSession] = None) -> list[ChannelModel]:

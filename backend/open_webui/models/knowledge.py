@@ -3,6 +3,7 @@ import time
 import uuid
 from typing import Optional
 
+from fastapi import HTTPException
 from open_webui.models.notifications import emit_changes
 from open_webui.config import FILE_CONTENT_SEARCH_MAX_CHARS
 from open_webui.models.comments import delete_resource_comments
@@ -227,14 +228,18 @@ class KnowledgeTable:
             try:
                 result = Knowledge(**knowledge.model_dump(exclude={'access_grants'}))
                 db.add(result)
+                await AccessGrants.replace_access_grants(db, 'knowledge', result.id, form_data.access_grants)
                 await db.commit()
                 await db.refresh(result)
-                await AccessGrants.set_access_grants('knowledge', result.id, form_data.access_grants, db=db)
                 if result:
                     return await self._to_knowledge_model(result, db=db)
                 else:
                     return None
+            except HTTPException:
+                await db.rollback()
+                raise
             except Exception:
+                await db.rollback()
                 return None
 
     async def get_knowledge_bases(
