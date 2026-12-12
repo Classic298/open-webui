@@ -1250,6 +1250,9 @@ class OAuthClientManager(OAuthSessionRefresher):
             dict: OAuth token data with access_token, or None if no valid token available
         """
         try:
+            if not await get_verified_user_by_id(user_id):
+                return None
+
             # Get the OAuth session
             session = await OAuthSessions.get_session_by_provider_and_user_id(client_id, user_id)
             if not session:
@@ -1569,6 +1572,9 @@ class OAuthManager(OAuthSessionRefresher):
             dict: OAuth token data with access_token, or None if no valid token available
         """
         try:
+            if not await get_verified_user_by_id(user_id):
+                return None
+
             # Get the OAuth session
             session = await OAuthSessions.get_session_by_id_and_user_id(session_id, user_id)
             if not session:
