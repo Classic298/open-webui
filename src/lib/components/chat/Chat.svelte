@@ -4633,7 +4633,7 @@
 		bridgeRequest: { userMessageId: string; modelId: string } | null = null
 	) => {
 		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
-		if ($selectedFolder && !$chatId && !bridgeRequest) {
+		if ($selectedFolder && !$chatId && !bridgeRequest && !($voiceCall && callMode === 'current')) {
 			if (tabs?.openFeatureTab('chat', false, inputContent, inputFiles)) {
 				atSelectedModel = undefined;
 				draftTaskId = null;
