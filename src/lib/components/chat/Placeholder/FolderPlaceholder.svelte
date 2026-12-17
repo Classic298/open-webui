@@ -505,7 +505,8 @@
 		statusFilter = statusFilter.filter((id) => valid.has(id));
 		markFolderChatsDirty(folderId);
 		await tick();
-		await load();
+		if (folderSection === 'chats') await load();
+		else chatsDirty = true;
 	}
 
 	// Board columns dragged into a new order; statuses the filter hides keep their places.
@@ -549,6 +550,8 @@
 	}
 
 	let currentFolderId = '';
+	let chatsLoadedFolderId = '';
+	let chatsDirty = false;
 	let section: HTMLElement;
 	let searchInput: HTMLInputElement;
 
@@ -1091,6 +1094,10 @@
 
 	async function changed() {
 		markFolderChatsDirty();
+		if (folderSection !== 'chats') {
+			chatsDirty = true;
+			return;
+		}
 		await loadOptions();
 		await load();
 	}
@@ -1169,7 +1176,10 @@
 		} finally {
 			saving = '';
 		}
-		if (folder?.id === folderId) await load();
+		if (folder?.id === folderId) {
+			if (folderSection === 'chats') await load();
+			else chatsDirty = true;
+		}
 	}
 	const move = (chat: WorkspaceChat, status: FolderStatus) => update(chat, [['status', status]]);
 	const prioritize = (chat: WorkspaceChat, priority: FolderPriority) =>
@@ -1203,7 +1213,13 @@
 
 	onMount(() => {
 		const unregister = registerFolderRefreshHandler((id) => {
-			if (id == null || id === folder?.id) return Promise.all([load(), loadLibrary()]);
+			if (id == null || id === folder?.id) {
+				if (folderSection !== 'chats') {
+					chatsDirty = true;
+					return loadLibrary();
+				}
+				return Promise.all([load(), loadLibrary()]);
+			}
 		});
 		const connection = $socket;
 		const events = (event: {
@@ -1244,7 +1260,8 @@
 			// Server-side activity groups and filters need a refetch; swimlanes re-sort on their own.
 			if (activity || activeBy() === 'activity') {
 				markFolderChatsDirty(folder?.id);
-				void load();
+				if (folderSection === 'chats') void load();
+				else chatsDirty = true;
 			}
 		};
 		const reconnect = () => {
@@ -1266,6 +1283,10 @@
 
 	$: if (folder?.id && folder.id !== currentFolderId) {
 		currentFolderId = folder.id;
+		chatsLoadedFolderId = '';
+		chatsDirty = false;
+		++generation;
+		++optionsGeneration;
 		// What was shown before stays until it is refreshed.
 		const state = getFolderState(folder.id);
 		search = '';
@@ -1282,16 +1303,31 @@
 		options = state.tags ?? [];
 		optionsReady = !!state.tags;
 		optionsError = '';
+		loading = false;
+		loadingGroup = '';
+		error = '';
+		groups = {};
+		groupPages = {};
 		clearTimeout(timer);
 		// A folder opens on its Overview, as a Linear project does.
 		folderSection = 'overview';
 		automations = state.automations ?? [];
 		library = state.library?.items ?? [];
 		libraryTotal = state.library?.total ?? 0;
-		void loadOptions();
-		void load(true);
 		void loadLibrary(FOLDER_PAGE_SIZE);
 		void loadAutomations();
+	}
+
+	$: if (
+		folder?.id &&
+		folderSection === 'chats' &&
+		(chatsLoadedFolderId !== folder.id || chatsDirty)
+	) {
+		const fresh = chatsLoadedFolderId !== folder.id;
+		chatsLoadedFolderId = folder.id;
+		chatsDirty = false;
+		void loadOptions();
+		void load(fresh);
 	}
 
 	// After the reset above, so the page left last wins once the folder's view is in; a folder never opened starts on its Overview.
@@ -1309,6 +1345,7 @@
 
 	// Backstop: tag groups that appear later (e.g. a tag created while open) get their chats.
 	$: if (
+		folderSection === 'chats' &&
 		by === 'tags' &&
 		hasData &&
 		!loading &&
