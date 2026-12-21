@@ -51,6 +51,9 @@ from open_webui.env import (
     DEVICE_TYPE,
     ENABLE_FORWARD_USER_INFO_HEADERS,
     ENV,
+    FFMPEG_ALLOWED_FORMATS,
+    FFMPEG_TIMEOUT,
+    FFPROBE_TIMEOUT,
     USE_SLIM,
 )
 from open_webui.events import EVENTS, publish_event
@@ -74,9 +77,6 @@ MAX_FILE_SIZE_MB: int = 20
 MAX_FILE_SIZE: int = MAX_FILE_SIZE_MB * 1024 * 1024
 AZURE_MAX_FILE_SIZE_MB: int = 200
 AZURE_MAX_FILE_SIZE: int = AZURE_MAX_FILE_SIZE_MB * 1024 * 1024
-FFMPEG_TIMEOUT: int = 120
-FFPROBE_TIMEOUT: int = 30
-ALLOWED_AUDIO_FORMATS: str = 'aac,ac3,aiff,amr,asf,au,caf,dts,eac3,flac,gsm,matroska,mov,mp3,mpeg,ogg,w64,wav'
 
 SPEECH_CACHE_DIR = CACHE_DIR / 'audio' / 'speech'
 SPEECH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -143,7 +143,7 @@ def config_updates(data: dict, key_map: dict[str, str]) -> dict:
 
 def run_ffmpeg(*args: str, audio_data: bytes | None = None) -> None:
     protocol_whitelist = 'pipe,cache' if audio_data is not None else 'file'
-    format_whitelist = f'{ALLOWED_AUDIO_FORMATS},s16le' if audio_data is not None else ALLOWED_AUDIO_FORMATS
+    format_whitelist = f'{FFMPEG_ALLOWED_FORMATS},s16le' if audio_data is not None else FFMPEG_ALLOWED_FORMATS
     try:
         result = subprocess.run(
             [
@@ -182,7 +182,7 @@ def run_ffprobe(*args: str) -> subprocess.CompletedProcess[bytes]:
                 '-protocol_whitelist',
                 'file',
                 '-format_whitelist',
-                ALLOWED_AUDIO_FORMATS,
+                FFMPEG_ALLOWED_FORMATS,
                 *args,
             ],
             capture_output=True,

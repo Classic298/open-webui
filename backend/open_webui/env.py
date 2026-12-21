@@ -925,6 +925,32 @@ RAPIDOCR_PARAMS = rapidocr_params
 # the upstream provider handles these steps or when ffmpeg is unavailable.
 BYPASS_PYDUB_PREPROCESSING = USE_SLIM or os.getenv('BYPASS_PYDUB_PREPROCESSING', 'False').lower() == 'true'
 
+# Timeouts are in seconds. FFMPEG_ALLOWED_FORMATS takes FFmpeg demuxer names.
+try:
+    FFMPEG_TIMEOUT = int(os.getenv('FFMPEG_TIMEOUT') or 120)
+    if FFMPEG_TIMEOUT <= 0:
+        raise ValueError
+except ValueError:
+    log.warning('FFMPEG_TIMEOUT must be a positive integer. Defaulting to 120.')
+    FFMPEG_TIMEOUT = 120
+
+try:
+    FFPROBE_TIMEOUT = int(os.getenv('FFPROBE_TIMEOUT') or 30)
+    if FFPROBE_TIMEOUT <= 0:
+        raise ValueError
+except ValueError:
+    log.warning('FFPROBE_TIMEOUT must be a positive integer. Defaulting to 30.')
+    FFPROBE_TIMEOUT = 30
+
+FFMPEG_ALLOWED_FORMATS = (
+    ','.join(
+        format_name.strip().lower()
+        for format_name in os.getenv('FFMPEG_ALLOWED_FORMATS', '').split(',')
+        if format_name.strip()
+    )
+    or 'aac,ac3,aiff,amr,asf,au,caf,dts,eac3,flac,gsm,matroska,mov,mp3,mpeg,ogg,w64,wav'
+)
+
 # When disabled (default), the OpenAI catch-all proxy endpoint (/{path:path})
 # is blocked. Enable only if you need direct passthrough to upstream OpenAI-
 # compatible APIs for endpoints not natively handled by Open WebUI.
