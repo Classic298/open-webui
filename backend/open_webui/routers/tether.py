@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+import time
 from contextlib import suppress
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, WebSocket
+from open_webui.env import REDIS_KEY_PREFIX
 from open_webui.models.auth_sessions import AuthSessions
 from open_webui.utils.auth import decode_token, get_verified_user_by_token
 from open_webui.utils.tether import (
@@ -81,6 +83,7 @@ async def connect(ws: WebSocket):
         )
         connection = Connection(ws, presence)
         key = hub.key(user.id, connection_id)
+        presences_key = f'{REDIS_KEY_PREFIX}:tether:presences:{user.id}'
         record = json.dumps(presence)
         # A reconnect replaces the previous connection, including on another worker.
         for old in list(hub.connections.values()):
@@ -93,6 +96,10 @@ async def connect(ws: WebSocket):
         presence_lock = asyncio.Lock()
         if hub.redis:
             await hub.redis.set(key, record, ex=60)
+            now = time.time()
+            await hub.redis.zadd(presences_key, {connection_id: now + 60})
+            await hub.redis.zremrangebyscore(presences_key, '-inf', now)
+            await hub.redis.expire(presences_key, 120)
         await changed(user.id)
 
         async def watch():
@@ -113,6 +120,10 @@ async def connect(ws: WebSocket):
                         if not refreshed:
                             await ws.close(code=1000)
                             return
+                        now = time.time()
+                        await hub.redis.zadd(presences_key, {connection_id: now + 60})
+                        await hub.redis.zremrangebyscore(presences_key, '-inf', now)
+                        await hub.redis.expire(presences_key, 120)
 
         async def guarded_watch():
             try:
