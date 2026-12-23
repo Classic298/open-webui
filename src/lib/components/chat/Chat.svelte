@@ -4138,7 +4138,9 @@
 		if (!scrollRAF) {
 			scrollRAF = requestAnimationFrame(async () => {
 				scrollRAF = null;
-				if (shouldAutoScrollResponse()) await scrollToBottom();
+				if (!shouldAutoScrollResponse() || !messagesContainerElement) return;
+				const { scrollHeight, scrollTop, clientHeight } = messagesContainerElement;
+				if (scrollHeight - scrollTop - clientHeight > 1) await scrollToBottom();
 			});
 		}
 	};
