@@ -100,7 +100,6 @@
 		processDetails,
 		removeAllDetails,
 		getCodeBlockContents,
-		displayFileHandler,
 		isRasterImageContentType
 	} from '$lib/utils';
 	import { announce } from '$lib/utils/announce';
@@ -114,6 +113,7 @@
 		isSavedChatId,
 		isTemporaryChatId
 	} from '$lib/utils/chatId';
+	import { normalizeDocumentTargetPage } from '$lib/utils/documentPreview';
 	import { canUseTemporaryChats } from '$lib/utils/settings-access';
 	import { resumeTemporaryChat } from '$lib/apis';
 	import {
@@ -231,6 +231,7 @@
 	const audioQueue = embedded ? writable<AudioQueue | null>(null) : _audioQueue;
 	const temporaryChat = embedded ? writable(false) : _temporaryChat;
 	export const isTemporary = () => get(temporaryChat);
+	export const getCurrentChatId = () => get(chatId);
 	const isTemporaryEnforced = () =>
 		$user?.role !== 'admin' &&
 		!!$user?.permissions?.chat?.temporary &&
@@ -240,7 +241,9 @@
 	// the call belongs to the main chat, so a side chat is never in it
 	const voiceCall = embedded ? writable(false) : _voiceCall;
 	const showEmbeds = embedded ? writable(false) : _showEmbeds;
-	const selectedMachineId = tabbed ? writable(get(_selectedMachineId)) : _selectedMachineId;
+	export let selectedMachineId: Writable<string | null> = tabbed
+		? writable(get(_selectedMachineId))
+		: _selectedMachineId;
 	const machineSkills = tabbed ? writable<any[]>([]) : _machineSkills;
 	const models = tabbed ? writable(get(_models)) : _models;
 	// What the composer shows of `besideItem`, and the first message takes along.
@@ -252,6 +255,8 @@
 		models,
 		temporary: temporaryChat,
 		audioQueue,
+		selectedMachineId,
+		getModelId: () => selectedModelId,
 		submitPrompt: (prompt) => submitHandler(prompt),
 		getCurrentDirectory: (machineId) => tabs?.getCurrentDirectory(machineId),
 		editImage: (file) => {
@@ -410,6 +415,8 @@
 
 	let atSelectedModel: Model | undefined;
 	let selectedModelIds: string[] = [];
+	export let selectedModelId: string | null = null;
+	$: selectedModelId = selectedModelIds[0] || null;
 	$: if (atSelectedModel !== undefined) {
 		selectedModelIds = [atSelectedModel.id];
 	} else {
@@ -607,7 +614,7 @@
 	const openPath = async (path: string, modelId?: string) => {
 		const signal = chatLoadController.signal;
 		const target = resolveMachineTarget($selectedMachineId, $machines ?? [], getAccessToken(), {
-			chatId: $chatId,
+			chatId: isSavedChatId($chatId) ? $chatId : null,
 			modelId: modelId ?? selectedModelIds[0]
 		});
 		if (!target) return toast.error($i18n.t('Machine unavailable'));
@@ -1298,9 +1305,11 @@
 			);
 		}
 
+		if (embeddedDraft && (embeddedDraft.controls || 'machineId' in embeddedDraft)) {
+			selectedMachineId.set(embeddedDraft.machineId ?? null);
+		}
 		if (embeddedDraft?.controls) {
 			chatVariables = embeddedDraft.chatVariables ?? {};
-			selectedMachineId.set(embeddedDraft.machineId ?? null);
 			applyChatInputControls(embeddedDraft.controls);
 		}
 		await setDefaults(!!embeddedDraft?.controls);
@@ -1608,7 +1617,8 @@
 			// A saved chat keeps its machine, including an explicit deselection, and a folder's machine
 			// overrides the model's.
 			const machineId =
-				(loading && $chatId) || (!history.currentId && machineIdOf($selectedFolder?.data))
+				(loading && ($chatId || (embeddedDraft && 'machineId' in embeddedDraft))) ||
+				(!history.currentId && machineIdOf($selectedFolder?.data))
 					? null
 					: metaMachineIdOf(currentModels[0]?.info?.meta);
 			const defaults: Record<string, any> = {
@@ -1807,15 +1817,31 @@
 		);
 		if (machineIdOf(attachment) && machineIdOf(attachment) !== $selectedMachineId) return;
 		const event = machineEventName(type);
+		const eventTarget = () =>
+			resolveMachineTarget($selectedMachineId, $machines ?? [], getAccessToken(), {
+				chatId: isSavedChatId($chatId) ? $chatId : null,
+				modelId: message?.model || selectedModelIds[0] || null
+			});
 		if (event === 'display_file') {
 			if (!data?.path || attachment) return;
 			if (($settings?.machineFileDisplay ?? $settings?.terminalFileDisplay) === 'inline') return;
-			displayFileHandler(data.path, { showTabs, showFileNavPath }, { page: data?.page });
+			const target = eventTarget();
+			if (!target) return;
+			const page = normalizeDocumentTargetPage(data?.page);
+			if (embedded && onOpenMachinePath) onOpenMachinePath(target, data.path, 'file', page);
+			else if (!embedded && tabs) tabs.openMachinePath(target, data.path, 'file', page);
+			else showFileNavPath.set({ path: data.path, ...(page ? { page } : {}), target });
 		} else if (event === 'write_file' || event === 'replace_file_content') {
 			if (!data?.path) return;
-			showFileNavDir.set(data.path);
+			const target = eventTarget();
+			if (!target) return;
+			showFileNavDir.set({ path: data.path, target });
+			showFileNavDir.set(null);
 		} else if (event === 'run_command' && !machineContext?.file) {
-			showFileNavDir.set('/');
+			const target = eventTarget();
+			if (!target) return;
+			showFileNavDir.set({ path: '/', target });
+			showFileNavDir.set(null);
 		}
 	};
 
