@@ -39,7 +39,7 @@ from open_webui.utils.auth import (
     is_verified_user,
 )
 from open_webui.utils.browser import browser_access, create_browser_token
-from open_webui.utils.headers import bearer_auth_header, normalize_bearer_token
+from open_webui.utils.headers import STRIPPED_HOST_HEADERS, bearer_auth_header, normalize_bearer_token
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.machines import (
     MachineError,
@@ -72,7 +72,7 @@ STREAMING_CONTENT_TYPES = ('application/octet-stream', 'image/', 'application/pd
 BLOCKED_PATHS = ('api/v1/policies', 'api/v1/status', 'api/v1/terminals', 'proxy')
 # Drop the upstream's server and date: uvicorn adds its own and forwarding both duplicates them.
 STRIPPED_RESPONSE_HEADERS = frozenset(
-    ('transfer-encoding', 'connection', 'content-encoding', 'content-length', 'server', 'date')
+    ('transfer-encoding', 'connection', 'content-encoding', 'content-length', 'server', 'date', *STRIPPED_HOST_HEADERS)
 )
 
 
