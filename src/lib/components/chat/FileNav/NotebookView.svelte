@@ -294,7 +294,7 @@
 
 	<!-- Cells -->
 	{#each cells as cell, i}
-		<div class="nb-cell" class:nb-cell-markdown={cell.cell_type === 'markdown'}>
+		<div class="nb-cell nb-cell-{cell.cell_type}">
 			{#if cell.cell_type === 'markdown'}
 				{#if editingCell[i]}
 					<!-- svelte-ignore a11y-autofocus -->
@@ -611,6 +611,7 @@
 	}
 	.nb-outputs {
 		border-top: 1px solid rgba(128, 128, 128, 0.15);
+		overflow: hidden;
 		contain: layout;
 	}
 	:global(.dark) .nb-outputs {
