@@ -164,7 +164,7 @@
 							window.open(`${WEBUI_API_BASE_URL}/files/${url}/content`, '_blank').focus();
 						}
 					} else if (safeLinkUrl(url)) {
-						window.open(`${url}`, '_blank').focus();
+						window.open(`${url}`, '_blank', 'noopener');
 					}
 				}
 			}
