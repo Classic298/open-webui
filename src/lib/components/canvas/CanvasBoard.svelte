@@ -23,7 +23,7 @@
 
 	import { canUseArtifacts, config, machines, socket, theme, user } from '$lib/stores';
 	import { searchArtifacts } from '$lib/apis/artifacts';
-	import { deleteFileById, getFileContentById, uploadFile } from '$lib/apis/files';
+	import { deleteFileById, getFileById, getFileContentById, uploadFile } from '$lib/apis/files';
 	import {
 		downloadFileBlob,
 		resolveMachineTarget,
@@ -850,7 +850,8 @@
 	) => {
 		const upload = isHeicImage(file) ? await convertHeicToJpeg(file) : file;
 		const natural = isImage(file) ? await naturalSize(upload).catch(() => null) : null;
-		const uploaded = await uploadFile(getAccessToken(), upload, { canvas_id: canvas.id }, false);
+		const metadata = { canvas_id: canvas.id, source };
+		const uploaded = await uploadFile(getAccessToken(), upload, metadata, false);
 		const { width, height } = natural ?? fileSize(upload.name);
 		// Full size, or as much as fits the view.
 		const zoom = flow.getZoom();
@@ -930,6 +931,21 @@
 		replaced.add(changes.file);
 	};
 
+	// Everyone who can edit the canvas can write a link, but only I can write the record of a file I uploaded.
+	const isMyLink = async ({ file, source }: CanvasNode) => {
+		if (source?.user !== me.id || !/^[a-f0-9-]{36}$/i.test(file ?? '')) return false;
+		const stored = await getFileById(getAccessToken(), file!).catch(() => ({}));
+		if (!stored) return null;
+		const metadata = stored.meta?.data;
+		return (
+			stored.user_id === me.id &&
+			metadata?.canvas_id === canvas.id &&
+			!!metadata.source &&
+			metadata.source.machine === source.machine &&
+			metadata.source.path === source.path
+		);
+	};
+
 	// My linked files: copied again when they change on my machine, in the place they have here.
 	const links = new FileLinks(async ({ id, source }, blob, version) => {
 		const node: CanvasNode | undefined = session?.nodes.get(id);
@@ -943,7 +959,8 @@
 			const file = new File([blob], source.path.split(/[\\/]/).pop()!, { type: blob.type });
 			// An image that is being written can't be read yet: the next change brings the whole of it.
 			const size = node.name ? null : await naturalSize(file);
-			now.file = (await uploadFile(getAccessToken(), file, { canvas_id: canvas.id }, false)).id;
+			const metadata = { canvas_id: canvas.id, source };
+			now.file = (await uploadFile(getAccessToken(), file, metadata, false)).id;
 			if (size && node.width) now.height = Math.round((node.width * size.height) / size.width);
 		}
 		const latest: CanvasNode | undefined = session?.nodes.get(id);
@@ -963,23 +980,35 @@
 	};
 
 	const saveFile: CanvasContext['saveFile'] = async (id, file, before, accept) => {
-		const source: CanvasSource | undefined = session?.nodes.get(id)?.source;
+		const node: CanvasNode | undefined = session?.nodes.get(id);
+		const source = node?.source;
 		if (!ctx.canEdit) return;
-		const uploaded = await uploadFile(getAccessToken(), file, { canvas_id: canvas.id }, false);
-		const linked = source && (await writeBack(source, file, before));
+		const mine = node && (await isMyLink(node)) ? source : undefined;
+		const metadata = { canvas_id: canvas.id, source: mine };
+		const uploaded = await uploadFile(getAccessToken(), file, metadata, false);
+		const linked = mine && (await writeBack(mine, file, before));
 		// Both versions are kept: this one here, and the other where it is.
 		if (source && !linked)
 			toast.info($i18n.t('Saved on the canvas only. The file is no longer linked to its machine.'));
 		accept(uploaded.id);
 		replaceFile(id, { file: uploaded.id, ...(linked ? {} : { source: undefined }), ...stamp() });
 	};
-	$: if (synced && ctx.canEdit && $machines)
-		links.watch(
-			Object.entries(canvasNodes).flatMap(([id, { source }]) =>
-				source?.user === me.id ? [{ id, source }] : []
-			),
-			$machines
+	const checkedLinks = new Map<string, Promise<boolean | null>>();
+	const watchLinks = async (nodes: Record<string, CanvasNode>) => {
+		const linked = await Promise.all(
+			Object.entries(nodes).map(async ([id, node]) => {
+				const { file, source } = node;
+				if (source?.user !== me.id) return [];
+				const key = `${file}\n${source.machine}\n${source.path}`;
+				if (!checkedLinks.has(key)) checkedLinks.set(key, isMyLink(node));
+				const isMine = await checkedLinks.get(key);
+				if (isMine === null) checkedLinks.delete(key);
+				return isMine ? [{ id, source }] : [];
+			})
 		);
+		if (nodes === canvasNodes) links.watch(linked.flat(), $machines!);
+	};
+	$: if (synced && ctx.canEdit && $machines) void watchLinks(canvasNodes);
 
 	const viewCenter = () => {
 		const rect = container.getBoundingClientRect();
