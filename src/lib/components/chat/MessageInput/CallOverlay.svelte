@@ -288,7 +288,8 @@
 		}
 
 		await tick();
-		const file = blobToFile(audioBlob, 'recording.wav');
+		const ext = audioBlob.type.split('/')[1].split(';')[0];
+		const file = blobToFile(audioBlob, `recording.${ext}`);
 
 		const res = await transcribeAudio(
 			getAccessToken(),
@@ -339,7 +340,7 @@
 					];
 				}
 
-				const audioBlob = new Blob(_audioChunks, { type: 'audio/wav' });
+				const audioBlob = new Blob(_audioChunks, { type: _audioChunks[0]?.type || 'audio/webm' });
 				await transcribeHandler(audioBlob);
 
 				confirmed = false;
